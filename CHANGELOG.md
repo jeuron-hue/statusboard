@@ -2,6 +2,11 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.2.0, 15/12/26 2201 hrs
+- Rig tab count now shows live bookings (running, booked or stale). It used to count only bookings waiting on Gary, so a running job showed as 0. It is in the needs-you colour when one waits on him, teal otherwise.
+- Wide screens (900 px and up) use the width: page up to 1320 px, Progress cards in 2 columns, 3 on very wide screens, each card's button at its foot. Phones unchanged.
+- Hovering a tab count says what it counts.
+
 ## v0.1.0, 15/12/26 2136 hrs
 - First version: Progress and Rig tabs, read from the board schema in Supabase after signing in with the aichat sign-in.
 - Progress: areas sorted needs you, blocked, on track, idle; idle folded away; updates older than 2 days marked; Open channel button for claude.ai links only.
