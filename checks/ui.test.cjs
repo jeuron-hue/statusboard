@@ -143,12 +143,32 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
   assert.equal(trs[0].querySelector('td').dataset.l, 'Project');
   assert.equal(text(d.getElementById('r-done-sum')), 'Show finished (1)');
   assert.match(text(d.getElementById('r-note')), /not sending the board here yet/);
-  assert.equal(text(d.getElementById('count-rig')), '1');
+  // the Rig count is live bookings (2), in the needs-you colour because chest-b02 waits on Gary
+  assert.equal(text(d.getElementById('count-rig')), '2');
+  assert.equal(d.getElementById('count-rig').classList.contains('info'), false);
+  assert.match(d.getElementById('count-rig').title, /2 live bookings, 1 waiting on you/);
   assert.match(text(d.getElementById('r-readouts')), /Rig now gate-rerun World Sim/);
   // headings in the order the rig page uses
   assert.deepEqual([...d.querySelectorAll('#r-table th')].map(text),
     ['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Status', 'Free in', 'Needs you']);
 }));
+
+test('Rig count shows a running job that needs nothing from Gary', () => {
+  const data = sampleData(Date.now());
+  const H2 = (h) => new Date(Date.now() + h * H).toISOString();
+  data.rig = { lines: [
+    { project: 'localllm', job: 'chest-go-B02', event: 'claim', ts: H2(-6), planned_start: H2(-1), eta_end: H2(9), holds: ['gpu', 'fence', '8080'], needs_gary: 'no', approved_ts: H2(-6) },
+    { project: 'localllm', job: 'chest-go-B02', event: 'start', ts: H2(-1), eta_end: H2(9) },
+  ], writer: null, last_received: null };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    const c = d.getElementById('count-rig');
+    assert.equal(text(c), '1');
+    assert.ok(c.classList.contains('info'));
+    assert.equal(c.classList.contains('zero'), false);
+    d.getElementById('tab-rig').click();
+    assert.match(text(d.querySelector('#r-table tbody tr')), /chest-go-B02 .*Running/);
+  });
+});
 
 test('an account not on the board is signed out', () => page({ signedIn: true, member: false, data: sampleData(Date.now()) }, async ({ d, calls }) => {
   assert.equal(calls.signOut, 1);

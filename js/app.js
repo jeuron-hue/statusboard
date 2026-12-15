@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.1.0';
+  const APP_VERSION = '0.2.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -45,7 +45,7 @@
       readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].name : 'Nothing waiting', v.needs.length ? 'r-need' : ''),
       readout('Blocked', String(v.blocked.length), v.blocked[0] ? v.blocked[0].name : 'None', v.blocked.length ? 'r-block' : ''),
       readout('Next date', v.next ? L.dstr(v.next.due) : 'None', v.next ? v.next.name : 'No dates set'));
-    setCount('count-progress', v.needs.length);
+    setCount('count-progress', v.needs.length, `${v.needs.length} need you`);
 
     const fresh = clear($('p-fresh'));
     fresh.append(Number.isFinite(v.latest) ? `Last change ${L.dt(v.latest)} (${L.ago(now - v.latest)} ago). ` : 'No updates yet. ');
@@ -138,7 +138,7 @@
       readout('Rig now', v.holder ? v.holder.job : 'Free', v.holder ? L.pname(v.holder.project) : (v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked'), v.holder ? 'r-ok' : ''),
       readout('Free from', v.freeAt > now + L.MIN ? L.hstr(v.freeAt) + ' hrs' : 'Now', v.freeAt > now + L.MIN ? L.dstr(v.freeAt) : 'No live bookings left', ''),
       readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].job : 'Nothing waiting', v.needs.length ? 'r-need' : ''));
-    setCount('count-rig', v.needs.length);
+    setCount('count-rig', v.shown.length, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}, ${v.needs.length} waiting on you`, v.needs.length > 0);
 
     const fresh = clear($('r-fresh'));
     const last = rigData && rigData.writer && rigData.writer.pushed_at ? L.t(rigData.writer.pushed_at) : NaN;
@@ -167,7 +167,15 @@
   }
 
   // ---------- shared ----------
-  function setCount(id, n) { const c = $(id); c.textContent = String(n); c.classList.toggle('zero', !n); }
+  // Tab counts. Progress counts areas that need Gary. Rig counts live bookings (running, booked
+  // or stale), shown in the needs-you colour only when one of them waits on Gary.
+  function setCount(id, n, label, ask) {
+    const c = $(id);
+    c.textContent = String(n);
+    c.title = label;
+    c.classList.toggle('zero', !n);
+    c.classList.toggle('info', !!n && ask === false);
+  }
   function refreshButton() {
     const b = el('button', null, 'Refresh');
     b.type = 'button';

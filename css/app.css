@@ -53,6 +53,7 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
 .tabs [role=tab][aria-selected=true]{border:2px solid var(--accent);color:var(--accent);background:var(--accent-soft)}
 .count{font:500 12px/18px var(--font-mono);padding:0 7px;border-radius:4px;background:var(--need);color:var(--on-state)}
 .count.zero{background:transparent;color:var(--ink-muted);border:1px solid var(--line-strong)}
+.count.info{background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent)}
 
 /* readouts */
 .readouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
@@ -75,12 +76,12 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var
 
 /* progress rows */
 .list{display:grid;gap:8px;margin-top:8px}
-.row{background:var(--paper-raised);border:1px solid var(--line);border-left-width:6px;border-radius:4px;padding:12px}
+.row{display:flex;flex-direction:column;align-items:flex-start;background:var(--paper-raised);border:1px solid var(--line);border-left-width:6px;border-radius:4px;padding:12px}
 .row.needs_you{border-left-color:var(--need);background:linear-gradient(var(--need-soft),var(--need-soft)),var(--paper-raised)}
 .row.blocked{border-left-color:var(--block);background:linear-gradient(var(--block-soft),var(--block-soft)),var(--paper-raised)}
 .row.on_track{border-left-color:var(--ok);background:linear-gradient(var(--ok-soft),var(--ok-soft)),var(--paper-raised)}
 .row.idle{border-left-color:var(--idle);background:linear-gradient(var(--idle-soft),var(--idle-soft)),var(--paper-raised)}
-.top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.top{align-self:stretch;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .name{font-weight:600;font-size:17px;line-height:22px}
 .tag{display:inline-block;flex:none;font-size:12px;line-height:18px;padding:1px 8px;border-radius:4px;white-space:nowrap;font-weight:600}
 .tag.needs_you{background:var(--need);color:var(--on-state)}
@@ -89,11 +90,12 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var
 .tag.idle{border:1px dashed var(--idle);color:var(--idle);padding:0 7px}
 .next{margin:4px 0 0}
 .detail{margin:4px 0 0;font-size:13px;line-height:18px;color:var(--ink-muted)}
-.meta{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:6px;font-size:12px;line-height:18px;color:var(--ink-muted)}
+.meta{display:flex;flex-wrap:wrap;gap:2px 12px;margin:6px 0 8px;font-size:12px;line-height:18px;color:var(--ink-muted)}
+.meta:last-child{margin-bottom:0}
 .meta .who{font-weight:600;color:var(--ink)}
 .meta .due{color:var(--accent);font-weight:600}
 .meta .old{color:var(--watch);font-weight:600}
-.open{margin-top:8px;color:var(--accent);border-color:var(--line-strong)}
+.open{margin-top:auto;color:var(--accent);border-color:var(--line-strong)}
 .row.needs_you .open{background:var(--need);border-color:var(--need);color:var(--on-state)}
 .row.blocked .open{background:var(--block);border-color:var(--block);color:var(--on-state)}
 
@@ -139,4 +141,13 @@ td.t small{display:block;color:var(--ink-muted);font-size:11px}
 .update button{background:var(--paper-raised);color:var(--ink)}
 footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--ink-muted);text-align:center}
 @media(max-width:420px){.readout b{font-size:19px}}
+/* wide screens (desktop, tablet across): use the width. Cards sit in 2 columns, 3 on very wide
+   screens; each card in a row grows to the tallest, with its button at the bottom. Phones keep
+   the single column above. */
+@media(min-width:900px){
+  main{max-width:1320px;padding:16px 24px 40px}
+  .tabs{grid-template-columns:repeat(2,minmax(0,280px))}
+  .readouts{grid-template-columns:repeat(3,minmax(0,320px))}
+  .list{grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px}
+}
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}

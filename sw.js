@@ -11,7 +11,7 @@
 // index.html (checks/static.cjs fails if they differ). A new version makes the browser
 // install a fresh worker, and the app shows "A new version is ready" with a Reload button.
 
-const CACHE_VERSION = '0.1.0';
+const CACHE_VERSION = '0.2.0';
 const CACHE = 'statusboard-v' + CACHE_VERSION;
 
 const SHELL = [
