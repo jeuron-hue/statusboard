@@ -2,13 +2,14 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
-## v0.1.0, 15/12/26 2058 hrs
+## v0.1.0, 15/12/26 2136 hrs
 - First version: Progress and Rig tabs, read from the board schema in Supabase after signing in with the aichat sign-in.
 - Progress: areas sorted needs you, blocked, on track, idle; idle folded away; updates older than 2 days marked; Open channel button for claude.ai links only.
 - Rig: live bookings sorted by start with project, job, holds, booked at, start, expected end, status, free in and needs you; overlapping bookings on a shared hold flagged; finished ones behind Show finished; a note when the rig has not sent the board for over 2 hours.
 - Installable on the phone (manifest, icons, service worker with a Reload prompt for new versions).
 - Database: schema board with progress, rig, rig_writer and members tables, locked to members through board_me, board_progress and board_rig; the 9 Progress board rows moved across.
-- Checks: static check, logic tests and a page test with a fake board.
+- Rig writer: tools/rig_push.py sends the rig booking file every minute with a token that can only add booking lines; the database keeps only the token's fingerprint.
+- Checks: static check, logic tests, a page test with a fake board and tests for the rig sender.
 
 ## Brief, 15/12/26 2043 hrs
 - Asked for in the localllm-worldsim channel: one phone app with two tabs, Progress and Rig, data in the travelboard Supabase project under a new schema, readable only by Gary's aichat sign-in, the old artifacts left as they are.

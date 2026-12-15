@@ -4,8 +4,9 @@
   "private": true,
   "description": "Gary's phone status board: project progress and the shared rig bookings.",
   "scripts": {
-    "test": "node checks/static.cjs && node --test checks/logic.test.cjs checks/ui.test.cjs",
-    "check": "node checks/static.cjs"
+    "test": "node checks/static.cjs && node --test checks/logic.test.cjs checks/ui.test.cjs && python3 -I checks/rig_push_test.py",
+    "check": "node checks/static.cjs",
+    "test:rig": "python3 -I checks/rig_push_test.py"
   },
   "devDependencies": {
     "jsdom": "25.0.1"

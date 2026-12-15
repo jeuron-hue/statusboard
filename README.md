@@ -13,6 +13,7 @@ Open it at https://jeuron-hue.github.io/statusboard/ once GitHub Pages is switch
 
 - The page (index.html, css/, js/) has no build step. js/logic.js holds the rules for sorting and status; js/app.js draws the screen.
 - The data sits in a schema called `board` in a Supabase project. The page can only read it through three functions that check who is signed in. supabase/migrations/ holds the SQL.
+- The rig sends its booking file every minute with tools/rig_push.py, using a token that can only add booking lines. The token stays on the rig; the database keeps only its fingerprint.
 - The service worker (sw.js) keeps a copy of the page's own files so the app opens fast. It never stores board data and never touches other websites.
 
 ## Tests

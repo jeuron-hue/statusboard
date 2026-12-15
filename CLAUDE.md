@@ -12,11 +12,11 @@ statusboard is Gary Chan's phone app for two things at a glance: how his project
 ## Hard rules
 - No secret in the repo, ever: no service-role key, no secret key, no token, no password. The only key in the page is the project's publishable key, which grants nothing without a signed-in member. checks/static.cjs fails on secret-shaped strings.
 - The page talks to this site and the one Supabase project only (CSP in index.html). The Open button opens only https://claude.ai/ links. Data is drawn as text, never as HTML.
-- Rig writer: who sends claims.jsonl into board.rig is Gary's decision (open as of 15/12/26). Nothing on the rig is changed from a statusboard session; the rig scripts belong to Local LLM (D197, D204).
+- Rig writer (Gary's pick 15/12/26): tools/rig_push.py runs on the rig every minute (Task Scheduler, Gary's account), reads E:\rig-board\claims.jsonl without changing it, and calls public.board_rig_push_token with a one-purpose token. The token lives only in %LOCALAPPDATA%\statusboard\rig-token.txt on the rig; the database keeps its SHA-256 fingerprint in board.rig_tokens (added with board.rig_token_add). The token can only add rig lines; delete its row to shut it out. Nothing on the rig is changed from a statusboard session: Gary runs the steps, and rigboard.py stays Local LLM's (D197, D204).
 - Display: dates dd/mm/yy, times 24-hour with hrs, Singapore time, no em dashes. Look: the Signal scheme from the Progress board on the Lab Book Core 1 structure (lab-book-design skill).
 
 ## Tests
-- `npm install` once, then `npm test`: checks/static.cjs (CSP, addresses, files, pins, versions, CHANGELOG, secrets, icons), checks/logic.test.cjs (rules) and checks/ui.test.cjs (the page in jsdom with a fake board: sign-in, both tabs, a non-member refused).
+- `npm install` once, then `npm test`: checks/static.cjs (CSP, addresses, files, pins, versions, CHANGELOG, secrets, icons), checks/logic.test.cjs (rules), checks/ui.test.cjs (the page in jsdom with a fake board: sign-in, both tabs, a non-member refused) and checks/rig_push_test.py (the rig sender's line picking).
 - Everything green before any commit.
 - Phone check after each merge: open jeuron-hue.github.io/statusboard on the phone, sign in, add to Home screen.
 
