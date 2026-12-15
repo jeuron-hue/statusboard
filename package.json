@@ -1,0 +1,13 @@
+{
+  "name": "statusboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gary's phone status board: project progress and the shared rig bookings.",
+  "scripts": {
+    "test": "node checks/static.cjs && node --test checks/logic.test.cjs checks/ui.test.cjs",
+    "check": "node checks/static.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "25.0.1"
+  }
+}

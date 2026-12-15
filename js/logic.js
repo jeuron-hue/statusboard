@@ -1,0 +1,183 @@
+// statusboard logic: everything that turns rows into what the screen shows.
+// No DOM and no network here, so checks/logic.test.cjs can run it in Node.
+//
+// Progress rules come from the Progress board artifact (15/12/26): sort needs_you, blocked,
+// on_track, idle; then nearest due date; then order; idle rows fold away; a live row is
+// stale 2 days after its last update; the Open button only for https://claude.ai/ links.
+// Rig rules come from the Rig booking board page (15/12/26): claims lines become bookings
+// keyed project|job; status cancelled, done, stale (no end 1 h past eta_end), running, booked;
+// live bookings sorted by start; finished ones hidden behind Show finished.
+(function (root) {
+  'use strict';
+  const HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR;
+  const PROGRESS_STALE = 2 * DAY;
+  const RIG_STALE_AFTER = HOUR;
+  const WRITER_QUIET = 2 * HOUR;
+
+  const STATE = { needs_you: ['Needs you', 0], blocked: ['Blocked', 1], on_track: ['On track', 2], idle: ['Idle', 3] };
+  const PROJECTS = { localllm: ['Local LLM', 0], worldsim: ['World Sim', 1] };
+  const STATUS_WORD = { booked: 'Booked', running: 'Running', done: 'Done', cancelled: 'Cancelled', stale: 'Stale' };
+
+  // ---------- time, always Singapore ----------
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Singapore', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  function parts(ms) { const o = {}; for (const p of fmt.formatToParts(new Date(ms))) o[p.type] = p.value; return o; }
+  const dstr = (ms) => { const p = parts(ms); return `${p.day}/${p.month}/${p.year}`; };
+  const hstr = (ms) => { const p = parts(ms); return `${p.hour}${p.minute}`; };
+  const dt = (ms) => `${dstr(ms)} ${hstr(ms)} hrs`;
+  const sgtHour = (ms) => Number(parts(ms).hour);
+  // A bare date (2026-12-27) means the end of that day in Singapore.
+  const t = (s) => {
+    if (typeof s !== 'string' || !s) return NaN;
+    const v = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T23:59:00+08:00' : s);
+    return Number.isFinite(v) ? v : NaN;
+  };
+  function dur(ms) {
+    const m = Math.round(Math.abs(ms) / MIN);
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60), r = m % 60;
+    if (h < 48) return r ? `${h} h ${r} min` : `${h} h`;
+    return `${Math.floor(h / 24)} d ${h % 24} h`;
+  }
+  function ago(ms) {
+    const m = Math.round(Math.max(0, ms) / MIN);
+    if (m < 60) return `${m} min`;
+    const h = Math.round(m / 60);
+    if (h < 48) return `${h} h`;
+    return `${Math.round(h / 24)} d`;
+  }
+
+  // ---------- Progress ----------
+  const LINK_OK = /^https:\/\/claude\.ai\/[A-Za-z0-9_\-\/]*$/;
+  function cleanArea(d) {
+    d = d || {};
+    const state = STATE[d.state] ? d.state : 'idle';
+    const due = typeof d.due === 'string' ? d.due : '';
+    return {
+      id: String(d.id || ''),
+      state,
+      name: String(d.name || d.id || '').slice(0, 60),
+      next: d.next ? String(d.next).slice(0, 240) : '',
+      detail: d.detail ? String(d.detail).slice(0, 240) : '',
+      whose: d.whose === 'gary' || d.whose === 'claude' ? d.whose : '',
+      updated: t(d.updated_at),
+      due: t(due),
+      dueTime: due.length > 10,
+      source: d.source ? String(d.source).slice(0, 60) : '',
+      order: Number.isFinite(d.order) ? d.order : 99,
+      link: typeof d.link === 'string' && d.link.length <= 200 && LINK_OK.test(d.link) ? d.link : '',
+    };
+  }
+  function areaSort(a, b) {
+    const s = STATE[a.state][1] - STATE[b.state][1];
+    if (s) return s;
+    const ad = Number.isFinite(a.due) ? a.due : Infinity, bd = Number.isFinite(b.due) ? b.due : Infinity;
+    if (ad !== bd) return ad - bd;
+    return a.order - b.order || a.name.localeCompare(b.name);
+  }
+  const isStale = (r, now) => r.state !== 'idle' && Number.isFinite(r.updated) && now - r.updated > PROGRESS_STALE;
+  function progressView(rows, now) {
+    const sorted = rows.map(cleanArea).sort(areaSort);
+    const live = sorted.filter((r) => r.state !== 'idle');
+    const idle = sorted.filter((r) => r.state === 'idle');
+    const needs = sorted.filter((r) => r.state === 'needs_you');
+    const blocked = sorted.filter((r) => r.state === 'blocked');
+    const dated = live.filter((r) => Number.isFinite(r.due) && r.due >= now - DAY).sort((a, b) => a.due - b.due);
+    const latest = sorted.map((r) => r.updated).filter(Number.isFinite);
+    return { live, idle, needs, blocked, next: dated[0] || null, latest: latest.length ? Math.max(...latest) : NaN, count: sorted.length };
+  }
+  const dueText = (r) => (r.dueTime ? dt(r.due) : dstr(r.due));
+
+  // ---------- Rig ----------
+  function bookings(lines) {
+    const open = new Map(), all = [];
+    (Array.isArray(lines) ? lines : []).forEach((ln, i) => {
+      if (!ln || typeof ln !== 'object') return;
+      const key = `${ln.project}|${ln.job}`;
+      const ev = ln.event;
+      let b = open.get(key);
+      if (!b && (ev === 'claim' || ev === 'start' || ev === 'end' || ev === 'cancel')) {
+        b = { project: String(ln.project || '?'), job: String(ln.job || '?'), claimTs: t(ln.ts), order: i, holds: [] };
+        all.push(b); open.set(key, b);
+      }
+      if (!b) return;
+      if (Array.isArray(ln.holds) && ln.holds.length) b.holds = ln.holds.map(String);
+      if (ln.planned_start) b.planned = t(ln.planned_start);
+      if (ln.eta_end) b.eta = t(ln.eta_end);
+      if (ln.needs_gary) b.needs = String(ln.needs_gary);
+      if (ln.approved_ts) b.approved = t(ln.approved_ts);
+      if (ev === 'claim' && !Number.isFinite(b.claimed)) b.claimed = t(ln.ts);
+      if (ev === 'start') b.started = t(ln.ts);
+      if (ev === 'end') { b.ended = t(ln.ts); open.delete(key); }
+      if (ev === 'cancel') { b.cancelled = t(ln.ts); open.delete(key); }
+    });
+    return all;
+  }
+  function status(b, now) {
+    if (b.cancelled) return 'cancelled';
+    if (b.ended) return 'done';
+    if (Number.isFinite(b.eta) && now > b.eta + RIG_STALE_AFTER) return 'stale';
+    return b.started ? 'running' : 'booked';
+  }
+  const live = (s) => s === 'booked' || s === 'running' || s === 'stale';
+  function span(b) {
+    const s = Number.isFinite(b.started) ? b.started : Number.isFinite(b.planned) ? b.planned : b.claimTs;
+    const e = Number.isFinite(b.ended) ? b.ended : Number.isFinite(b.cancelled) ? b.cancelled : b.eta;
+    return [s, e];
+  }
+  const ALL_HOLDS = ['gpu', 'fence', '8080'];
+  function overlaps(list) {
+    const L = list.filter((b) => live(b.status));
+    const out = [];
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      const [a1, a2] = span(L[i]), [b1, b2] = span(L[j]);
+      if (![a1, a2, b1, b2].every(Number.isFinite)) continue;
+      const s = Math.max(a1, b1), e = Math.min(a2, b2);
+      if (e <= s) continue;
+      const hi = L[i].holds.length ? L[i].holds : ALL_HOLDS;
+      const hj = L[j].holds.length ? L[j].holds : ALL_HOLDS;
+      if (!hi.some((h) => hj.includes(h))) continue;
+      out.push({ s, e, a: L[i], b: L[j] });
+    }
+    return out;
+  }
+  const waitsOnGary = (b) => live(b.status) && ((b.needs === 'approve' && !Number.isFinite(b.approved)) || (b.needs === 'start' && !b.started));
+  function freeIn(b, now) {
+    if (b.status === 'running' && Number.isFinite(b.eta)) return b.eta >= now ? dur(b.eta - now) : `${dur(now - b.eta)} over`;
+    if (b.status === 'stale' && Number.isFinite(b.eta)) return `${dur(now - b.eta)} past end`;
+    return '';
+  }
+  function rigView(lines, now) {
+    const list = bookings(lines);
+    list.forEach((b) => (b.status = status(b, now)));
+    const clashes = overlaps(list);
+    const startOf = (b) => { const v = span(b)[0]; return Number.isFinite(v) ? v : Infinity; };
+    const sorted = [...list].sort((a, b) => startOf(a) - startOf(b) || a.order - b.order);
+    const shown = sorted.filter((b) => live(b.status));
+    const finished = sorted.filter((b) => !live(b.status)).reverse();
+    const holder = shown.find((b) => b.status === 'running' || (b.status === 'stale' && b.started)) || null;
+    const ends = shown.map((b) => span(b)[1]).filter(Number.isFinite);
+    const freeAt = ends.length ? Math.max(now, ...ends) : now;
+    const needs = shown.filter(waitsOnGary);
+    return { list, shown, finished, clashes, holder, freeAt, needs };
+  }
+  const pname = (p) => (PROJECTS[p] ? PROJECTS[p][0] : p);
+  const pidx = (p) => (PROJECTS[p] ? PROJECTS[p][1] : 2);
+
+  // A bare name signs in as that person's aichat login, as aichat does: gary -> garyaichat@travelboard.local.
+  function loginEmail(name) {
+    let e = String(name || '').trim().toLowerCase();
+    if (!e) return '';
+    if (!e.includes('@')) e = e.replace(/aichat$/, '') + 'aichat@travelboard.local';
+    return e;
+  }
+
+  const api = {
+    HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, STATE, PROJECTS, STATUS_WORD,
+    dstr, hstr, dt, sgtHour, t, dur, ago,
+    cleanArea, areaSort, isStale, progressView, dueText,
+    bookings, status, live, span, overlaps, waitsOnGary, freeIn, rigView, pname, pidx,
+    loginEmail,
+  };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.SBLogic = api;
+})(typeof self !== 'undefined' ? self : this);

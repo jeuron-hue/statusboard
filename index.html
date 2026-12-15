@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://nnnnonspfljdkrxstslw.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1F3A5F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Status">
+<title>statusboard</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main>
+  <header class="title">
+    <div>
+      <span class="code" id="stamp">SB · statusboard</span>
+      <h1>Status board</h1>
+      <p class="sub" id="who">Gary's projects and the shared rig</p>
+    </div>
+    <button type="button" id="signout" hidden>Sign out</button>
+  </header>
+
+  <form class="signin" id="signin" hidden autocomplete="on">
+    <span class="code">SB-00 · Sign in</span>
+    <h2>Sign in</h2>
+    <p class="sub">Use your aichat sign-in. Only that account can read this board.</p>
+    <label for="name">Name</label>
+    <input id="name" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="pw">Password</label>
+    <input id="pw" name="password" type="password" autocomplete="current-password" required>
+    <div class="row-btn"><button type="submit" class="primary" id="go">Sign in</button></div>
+    <p class="err" id="signin-err" role="alert" hidden></p>
+  </form>
+
+  <div id="app" hidden>
+    <nav class="tabs" role="tablist" aria-label="Board">
+      <button type="button" role="tab" id="tab-progress" aria-controls="panel-progress" aria-selected="true">Progress <span class="count zero" id="count-progress">0</span></button>
+      <button type="button" role="tab" id="tab-rig" aria-controls="panel-rig" aria-selected="false" tabindex="-1">Rig <span class="count zero" id="count-rig">0</span></button>
+    </nav>
+
+    <section role="tabpanel" id="panel-progress" aria-labelledby="tab-progress">
+      <div class="readouts" id="p-readouts"></div>
+      <p class="fresh" id="p-fresh"></p>
+      <p class="err" id="p-err" role="alert" hidden></p>
+      <div class="list" id="p-live"></div>
+      <details id="p-idle-wrap" hidden><summary id="p-idle-sum">Show idle</summary><div class="list" id="p-idle"></div></details>
+    </section>
+
+    <section role="tabpanel" id="panel-rig" aria-labelledby="tab-rig" hidden>
+      <div class="readouts" id="r-readouts"></div>
+      <p class="fresh" id="r-fresh"></p>
+      <p class="err" id="r-err" role="alert" hidden></p>
+      <div id="r-note"></div>
+      <div id="r-table"></div>
+      <details id="r-done-wrap" hidden><summary id="r-done-sum">Show finished</summary><div id="r-done"></div></details>
+    </section>
+  </div>
+
+  <footer><span id="version">v0.1.0</span> · dates dd/mm/yy, times Singapore</footer>
+</main>
+<div class="update" id="update" hidden><span>A new version is ready.</span><button type="button" id="reload">Reload</button></div>
+<script src="vendor/supabase-js-2.117.2.umd.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
