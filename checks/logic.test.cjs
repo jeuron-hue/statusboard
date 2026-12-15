@@ -1,0 +1,124 @@
+// Tests for js/logic.js: the rules that turn board rows into what the screen shows.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const L = require('../js/logic.js');
+
+const NOW = Date.parse('2026-12-15T12:00:00Z'); // 15/12/26 2000 hrs Singapore
+const iso = (h) => new Date(NOW + h * L.HOUR).toISOString();
+
+test('Singapore dates and times', () => {
+  assert.equal(L.dstr(NOW), '15/12/26');
+  assert.equal(L.hstr(NOW), '2000');
+  assert.equal(L.dt(Date.parse('2026-12-15T16:30:00Z')), '16/12/26 0030 hrs');
+  assert.equal(L.t('2026-12-27'), Date.parse('2026-12-27T23:59:00+08:00'));
+  assert.ok(Number.isNaN(L.t('soon')));
+  assert.equal(L.dur(95 * L.MIN), '1 h 35 min');
+  assert.equal(L.dur(50 * L.HOUR), '2 d 2 h');
+  assert.equal(L.ago(3 * L.DAY), '3 d');
+});
+
+test('progress sort: state, then nearest due, then order', () => {
+  const rows = [
+    { id: 'a', name: 'A', state: 'on_track', order: 1 },
+    { id: 'b', name: 'B', state: 'needs_you', order: 5, due: '2026-12-20' },
+    { id: 'c', name: 'C', state: 'needs_you', order: 2, due: '2026-12-18' },
+    { id: 'd', name: 'D', state: 'idle', order: 0 },
+    { id: 'e', name: 'E', state: 'blocked', order: 9 },
+    { id: 'f', name: 'F', state: 'weird', order: 3 },
+  ];
+  const v = L.progressView(rows, NOW);
+  assert.deepEqual(v.live.map((r) => r.id), ['c', 'b', 'e', 'a']);
+  assert.deepEqual(v.idle.map((r) => r.id), ['d', 'f']); // unknown state counts as idle
+  assert.equal(v.needs.length, 2);
+  assert.equal(v.blocked.length, 1);
+  assert.equal(v.next.id, 'c');
+});
+
+test('stale after 2 days, never for idle', () => {
+  const old = L.cleanArea({ id: 'x', state: 'on_track', updated_at: iso(-49) });
+  const fresh = L.cleanArea({ id: 'y', state: 'on_track', updated_at: iso(-47) });
+  const idle = L.cleanArea({ id: 'z', state: 'idle', updated_at: iso(-200) });
+  assert.equal(L.isStale(old, NOW), true);
+  assert.equal(L.isStale(fresh, NOW), false);
+  assert.equal(L.isStale(idle, NOW), false);
+});
+
+test('links: only https://claude.ai/ paths are kept', () => {
+  const ok = (link) => L.cleanArea({ id: 'x', link }).link;
+  assert.equal(ok('https://claude.ai/project/abc-123'), 'https://claude.ai/project/abc-123');
+  assert.equal(ok('javascript:alert(1)'), '');
+  assert.equal(ok('https://claude.ai.evil.example/x'), '');
+  assert.equal(ok('https://claude.ai/x?next=https://evil.example'), '');
+  assert.equal(ok('http://claude.ai/x'), '');
+  assert.equal(ok('https://claude.ai/' + 'a'.repeat(200)), '');
+});
+
+test('due text keeps the time only when one was given', () => {
+  assert.equal(L.dueText(L.cleanArea({ due: '2026-12-27' })), '27/12/26');
+  assert.equal(L.dueText(L.cleanArea({ due: '2026-12-27T09:30:00+08:00' })), '27/12/26 0930 hrs');
+});
+
+const RIG = [
+  { project: 'worldsim', job: 'gate-rerun', event: 'claim', ts: iso(-6), planned_start: iso(-5), eta_end: iso(3), holds: ['gpu', '8080'], needs_gary: 'no' },
+  { project: 'worldsim', job: 'gate-rerun', event: 'start', ts: iso(-5) },
+  { project: 'localllm', job: 'chest-b02', event: 'claim', ts: iso(-4), planned_start: iso(3), eta_end: iso(14), holds: ['gpu', 'fence', '8080'], needs_gary: 'approve' },
+  { project: 'localllm', job: 'old-job', event: 'claim', ts: iso(-30), planned_start: iso(-29), eta_end: iso(-20), holds: ['gpu'] },
+  { project: 'localllm', job: 'old-job', event: 'start', ts: iso(-29) },
+  { project: 'localllm', job: 'old-job', event: 'end', ts: iso(-21) },
+  { project: 'localllm', job: 'lost', event: 'claim', ts: iso(-10), planned_start: iso(-9), eta_end: iso(-2), holds: ['fence'] },
+  { project: 'worldsim', job: 'dropped', event: 'claim', ts: iso(-3), planned_start: iso(20) },
+  { project: 'worldsim', job: 'dropped', event: 'cancel', ts: iso(-1) },
+];
+
+test('rig statuses', () => {
+  const v = L.rigView(RIG, NOW);
+  const st = Object.fromEntries(v.list.map((b) => [b.job, b.status]));
+  assert.deepEqual(st, { 'gate-rerun': 'running', 'chest-b02': 'booked', 'old-job': 'done', lost: 'stale', dropped: 'cancelled' });
+  assert.deepEqual(v.shown.map((b) => b.job), ['lost', 'gate-rerun', 'chest-b02']); // by start
+  assert.deepEqual(v.finished.map((b) => b.job), ['dropped', 'old-job']);
+  assert.equal(v.holder.job, 'gate-rerun');
+  assert.equal(v.freeAt, NOW + 14 * L.HOUR);
+});
+
+test('rig needs you: approve until approved, start until started', () => {
+  let v = L.rigView(RIG, NOW);
+  assert.deepEqual(v.needs.map((b) => b.job), ['chest-b02']);
+  v = L.rigView([...RIG, { project: 'localllm', job: 'chest-b02', event: 'claim', ts: iso(-0.5), approved_ts: iso(-0.5) }], NOW);
+  assert.equal(v.needs.length, 0);
+  v = L.rigView([{ project: 'x', job: 'j', event: 'claim', ts: iso(-1), planned_start: iso(1), eta_end: iso(2), needs_gary: 'start' }], NOW);
+  assert.equal(v.needs.length, 1);
+});
+
+test('overlaps only when shared holds and times cross', () => {
+  const clash = [
+    { project: 'a', job: 'one', event: 'claim', ts: iso(-1), planned_start: iso(1), eta_end: iso(4), holds: ['gpu'] },
+    { project: 'b', job: 'two', event: 'claim', ts: iso(-1), planned_start: iso(3), eta_end: iso(5), holds: ['gpu', 'fence'] },
+    { project: 'b', job: 'three', event: 'claim', ts: iso(-1), planned_start: iso(2), eta_end: iso(6), holds: ['8080'] },
+  ];
+  const v = L.rigView(clash, NOW);
+  assert.equal(v.clashes.length, 1);
+  assert.deepEqual([v.clashes[0].a.job, v.clashes[0].b.job], ['one', 'two']);
+  assert.equal(v.clashes[0].e - v.clashes[0].s, L.HOUR);
+});
+
+test('free in for running and stale jobs', () => {
+  const v = L.rigView(RIG, NOW);
+  const by = Object.fromEntries(v.list.map((b) => [b.job, L.freeIn(b, NOW)]));
+  assert.equal(by['gate-rerun'], '3 h');
+  assert.equal(by.lost, '2 h past end');
+  assert.equal(by['chest-b02'], '');
+});
+
+test('sign-in name becomes the aichat login', () => {
+  assert.equal(L.loginEmail('Gary'), 'garyaichat@travelboard.local');
+  assert.equal(L.loginEmail('garyaichat'), 'garyaichat@travelboard.local');
+  assert.equal(L.loginEmail(' x@y.z '), 'x@y.z');
+  assert.equal(L.loginEmail(''), '');
+});
+
+test('bad input does not throw', () => {
+  assert.doesNotThrow(() => L.rigView(null, NOW));
+  assert.doesNotThrow(() => L.rigView([null, 5, { event: 'end' }], NOW));
+  assert.doesNotThrow(() => L.progressView([{}, { state: 'needs_you', due: 7 }], NOW));
+});

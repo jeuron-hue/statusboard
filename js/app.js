@@ -1,0 +1,304 @@
+// statusboard app: sign-in, reading the board, drawing the two tabs.
+// Reads only through the board_* functions in Supabase (schema board, travelboard project).
+// The key below is the project's publishable key: it identifies the project and grants
+// nothing by itself. Every read checks the signed-in account is on board.members.
+(function () {
+  'use strict';
+  const APP_VERSION = '0.1.0';
+  const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
+  const POLL_MS = 60e3;
+  const L = window.SBLogic;
+  const $ = (id) => document.getElementById(id);
+
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { storageKey: 'sb-statusboard-auth', storage: window.localStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  });
+
+  // ---------- small DOM helpers (text only, never HTML from data) ----------
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function add(parent, ...kids) { kids.forEach((k) => k && parent.appendChild(k)); return parent; }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
+  function readout(label, value, small, cls) {
+    const d = el('div', 'readout' + (cls ? ' ' + cls : ''));
+    add(d, el('span', null, label), el('b', null, value), small ? el('small', null, small) : null);
+    return d;
+  }
+  function showErr(id, msg) { const e = $(id); e.textContent = msg || ''; e.hidden = !msg; }
+
+  // ---------- state ----------
+  let progressRows = null, progressAt = NaN;
+  let rigData = null, rigAt = NaN;
+  let timer = null, busy = false;
+
+  // ---------- Progress tab ----------
+  function drawProgress() {
+    const now = Date.now();
+    const v = L.progressView(progressRows || [], now);
+    const ro = clear($('p-readouts'));
+    add(ro,
+      readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].name : 'Nothing waiting', v.needs.length ? 'r-need' : ''),
+      readout('Blocked', String(v.blocked.length), v.blocked[0] ? v.blocked[0].name : 'None', v.blocked.length ? 'r-block' : ''),
+      readout('Next date', v.next ? L.dstr(v.next.due) : 'None', v.next ? v.next.name : 'No dates set'));
+    setCount('count-progress', v.needs.length);
+
+    const fresh = clear($('p-fresh'));
+    fresh.append(Number.isFinite(v.latest) ? `Last change ${L.dt(v.latest)} (${L.ago(now - v.latest)} ago). ` : 'No updates yet. ');
+    if (Number.isFinite(progressAt)) fresh.append(`Checked ${L.hstr(progressAt)} hrs.`);
+    add(fresh, refreshButton());
+
+    const list = clear($('p-live'));
+    if (!v.live.length) add(list, el('p', 'empty', progressRows ? 'Nothing active.' : 'Loading.'));
+    v.live.forEach((r) => add(list, areaRow(r, now)));
+    const wrap = $('p-idle-wrap');
+    wrap.hidden = !v.idle.length;
+    $('p-idle-sum').textContent = `Show idle (${v.idle.length})`;
+    const idle = clear($('p-idle'));
+    v.idle.forEach((r) => add(idle, areaRow(r, now)));
+  }
+  function areaRow(r, now) {
+    const row = el('article', 'row ' + r.state);
+    const top = add(el('div', 'top'), el('span', 'name', r.name), el('span', 'tag ' + r.state, L.STATE[r.state][0]));
+    add(row, top);
+    if (r.next) add(row, el('p', 'next', r.next));
+    if (r.detail) add(row, el('p', 'detail', r.detail));
+    const meta = el('div', 'meta');
+    if (r.whose) add(meta, el('span', 'who', r.whose === 'gary' ? 'Your move' : "Claude's move"));
+    if (Number.isFinite(r.due)) add(meta, el('span', 'due', 'Due ' + L.dueText(r)));
+    if (Number.isFinite(r.updated)) {
+      const stale = L.isStale(r, now);
+      add(meta, el('span', stale ? 'old' : null, `Updated ${L.dt(r.updated)}` + (stale ? `, ${L.ago(now - r.updated)} ago` : '')));
+    }
+    if (r.source) add(meta, el('span', null, 'by ' + r.source));
+    add(row, meta);
+    if (r.link) {
+      const a = el('a', 'btn open', r.state === 'needs_you' || r.state === 'blocked' ? 'Open channel to act' : 'Open channel');
+      a.href = r.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      add(row, a);
+    }
+    return row;
+  }
+
+  // ---------- Rig tab ----------
+  function timeCell(label, ms) {
+    const td = el('td', 't');
+    td.dataset.l = label;
+    if (Number.isFinite(ms)) add(td, el('small', null, L.dstr(ms)), document.createTextNode(L.hstr(ms) + ' hrs'));
+    return td;
+  }
+  function cell(label, ...kids) { const td = el('td'); td.dataset.l = label; add(td, ...kids); return td; }
+  function rigTable(list, clashes, now) {
+    const tbl = el('table', 'stack');
+    const head = add(el('tr'), ...['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Status', 'Free in', 'Needs you'].map((h) => el('th', null, h)));
+    add(tbl, add(el('thead'), head));
+    const body = el('tbody');
+    list.forEach((b) => {
+      const tr = el('tr');
+      const proj = el('span', 'ptag p' + L.pidx(b.project), L.pname(b.project));
+      const start = Number.isFinite(b.started) ? b.started : b.planned;
+      const end = Number.isFinite(b.ended) ? b.ended : Number.isFinite(b.cancelled) ? b.cancelled : b.eta;
+      const st = cell('Status', el('span', 'st s-' + b.status, L.STATUS_WORD[b.status]));
+      clashes.filter((c) => c.a === b || c.b === b).forEach((c) => {
+        const other = c.a === b ? c.b : c.a;
+        add(st, el('span', 'warn', `Overlaps ${other.job}`));
+      });
+      let needs;
+      if (L.waitsOnGary(b)) {
+        needs = add(el('span', 'needs ask'), el('b', null, b.needs === 'approve' ? 'Approve' : 'Start'));
+      } else if (b.needs === 'approve' && Number.isFinite(b.approved)) {
+        needs = add(el('span', 'needs'), document.createTextNode('No'), el('small', null, `Approved ${L.dt(b.approved)}`));
+      } else {
+        needs = el('span', 'needs muted', 'No');
+      }
+      add(tr,
+        cell('Project', proj),
+        cell('Job', el('span', 'job', b.job)),
+        cell('Holds', document.createTextNode(b.holds.length ? b.holds.join(', ') : 'none listed')),
+        timeCell('Booked at', b.claimTs),
+        timeCell(b.started ? 'Started' : 'Start', start),
+        timeCell(b.ended ? 'Ended' : b.cancelled ? 'Cancelled' : 'Expected end', end),
+        st,
+        cell('Free in', document.createTextNode(L.freeIn(b, now))),
+        cell('Needs you', needs));
+      add(body, tr);
+    });
+    return add(tbl, body);
+  }
+  function drawRig() {
+    const now = Date.now();
+    const lines = rigData && Array.isArray(rigData.lines) ? rigData.lines : [];
+    const v = L.rigView(lines, now);
+    const ro = clear($('r-readouts'));
+    add(ro,
+      readout('Rig now', v.holder ? v.holder.job : 'Free', v.holder ? L.pname(v.holder.project) : (v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked'), v.holder ? 'r-ok' : ''),
+      readout('Free from', v.freeAt > now + L.MIN ? L.hstr(v.freeAt) + ' hrs' : 'Now', v.freeAt > now + L.MIN ? L.dstr(v.freeAt) : 'No live bookings left', ''),
+      readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].job : 'Nothing waiting', v.needs.length ? 'r-need' : ''));
+    setCount('count-rig', v.needs.length);
+
+    const fresh = clear($('r-fresh'));
+    const last = rigData && rigData.writer && rigData.writer.pushed_at ? L.t(rigData.writer.pushed_at) : NaN;
+    fresh.append(Number.isFinite(last) ? `Rig sent the board ${L.dt(last)} (${L.ago(now - last)} ago). ` : '');
+    if (Number.isFinite(rigAt)) fresh.append(`Checked ${L.hstr(rigAt)} hrs.`);
+    add(fresh, refreshButton());
+
+    const note = clear($('r-note'));
+    if (rigData && (!Number.isFinite(last) || now - last > L.WRITER_QUIET)) {
+      const n = el('div', 'note');
+      add(n, el('span', 'stamp', 'Note'),
+        el('p', null, Number.isFinite(last)
+          ? `The rig has not sent the board for ${L.ago(now - last)}. What shows here may be out of date.`
+          : 'The rig is not sending the board here yet. This tab fills once the rig writer is set up.'));
+      add(note, n);
+    }
+
+    const tbl = clear($('r-table'));
+    if (v.shown.length) add(tbl, rigTable(v.shown, v.clashes, now));
+    else add(tbl, el('p', 'empty', rigData ? 'No live bookings.' : 'Loading.'));
+    const wrap = $('r-done-wrap');
+    wrap.hidden = !v.finished.length;
+    $('r-done-sum').textContent = `Show finished (${v.finished.length})`;
+    const done = clear($('r-done'));
+    if (v.finished.length) add(done, rigTable(v.finished, [], now));
+  }
+
+  // ---------- shared ----------
+  function setCount(id, n) { const c = $(id); c.textContent = String(n); c.classList.toggle('zero', !n); }
+  function refreshButton() {
+    const b = el('button', null, 'Refresh');
+    b.type = 'button';
+    b.addEventListener('click', () => load());
+    return b;
+  }
+  function stamp() {
+    const now = Date.now();
+    $('stamp').textContent = `SB · ${L.dstr(now)} · ${L.hstr(now)} hrs`;
+  }
+  async function rpc(name) {
+    const { data, error } = await sb.rpc(name);
+    if (error) throw error;
+    return data;
+  }
+  const notAllowed = (e) => e && (e.code === '42501' || /not allowed/i.test(e.message || ''));
+
+  async function load() {
+    if (busy) return;
+    busy = true;
+    stamp();
+    try {
+      const [p, r] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig')]);
+      if ([p, r].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
+      if (p.status === 'fulfilled') { progressRows = Array.isArray(p.value) ? p.value : []; progressAt = Date.now(); showErr('p-err', ''); }
+      else showErr('p-err', `Could not reach the board.${Number.isFinite(progressAt) ? ` Showing what was read at ${L.hstr(progressAt)} hrs.` : ''}`);
+      if (r.status === 'fulfilled') { rigData = r.value || {}; rigAt = Date.now(); showErr('r-err', ''); }
+      else showErr('r-err', `Could not reach the board.${Number.isFinite(rigAt) ? ` Showing what was read at ${L.hstr(rigAt)} hrs.` : ''}`);
+      drawProgress();
+      drawRig();
+    } finally {
+      busy = false;
+    }
+  }
+  function startPolling() {
+    stopPolling();
+    timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, POLL_MS);
+  }
+  function stopPolling() { if (timer) clearInterval(timer); timer = null; }
+
+  // ---------- tabs ----------
+  const TABS = ['progress', 'rig'];
+  function pick(name, focus) {
+    TABS.forEach((t) => {
+      const on = t === name;
+      const tab = $('tab-' + t);
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      $('panel-' + t).hidden = !on;
+      if (on && focus) tab.focus();
+    });
+    try { localStorage.setItem('sb-tab', name); } catch (e) { /* private mode */ }
+  }
+  TABS.forEach((t, i) => {
+    const tab = $('tab-' + t);
+    tab.addEventListener('click', () => pick(t));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        pick(TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length], true);
+      }
+    });
+  });
+
+  // ---------- sign-in ----------
+  function signedOutView(msg) {
+    stopPolling();
+    progressRows = null; rigData = null; progressAt = NaN; rigAt = NaN;
+    $('app').hidden = true;
+    $('signout').hidden = true;
+    $('signin').hidden = false;
+    $('who').textContent = "Gary's projects and the shared rig";
+    showErr('signin-err', msg || '');
+  }
+  async function refused() {
+    await sb.auth.signOut();
+    signedOutView("This sign-in can't read the board.");
+  }
+  async function signedInView() {
+    let me;
+    try { me = await rpc('board_me'); }
+    catch (e) {
+      if (notAllowed(e)) { await refused(); return; }
+      me = null;
+    }
+    $('signin').hidden = true;
+    $('app').hidden = false;
+    $('signout').hidden = false;
+    $('who').textContent = me && me.name ? `Signed in as ${me.name}` : 'Signed in';
+    let tab = 'progress';
+    try { const s = localStorage.getItem('sb-tab'); if (TABS.includes(s)) tab = s; } catch (e) { /* private mode */ }
+    pick(tab);
+    drawProgress();
+    drawRig();
+    await load();
+    startPolling();
+  }
+  $('signin').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = L.loginEmail($('name').value);
+    const password = $('pw').value;
+    if (!email || !password) { showErr('signin-err', 'Enter your name and password.'); return; }
+    $('go').disabled = true;
+    showErr('signin-err', '');
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    $('go').disabled = false;
+    $('pw').value = '';
+    if (error) { showErr('signin-err', 'That name and password did not work.'); return; }
+    await signedInView();
+  });
+  $('signout').addEventListener('click', async () => { await sb.auth.signOut(); signedOutView(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('app').hidden) load(); });
+
+  // ---------- installable: service worker and update prompt ----------
+  $('version').textContent = 'v' + APP_VERSION;
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      const offer = (w) => { if (w && navigator.serviceWorker.controller) { $('update').hidden = false; $('reload').onclick = () => w.postMessage('skip-waiting'); } };
+      if (reg.waiting) offer(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
+      });
+    }).catch(() => { /* app still works without offline */ });
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  }
+
+  // ---------- start ----------
+  stamp();
+  sb.auth.getSession().then(({ data }) => (data && data.session ? signedInView() : signedOutView()))
+    .catch(() => signedOutView());
+  window.__statusboard = { APP_VERSION };
+})();
