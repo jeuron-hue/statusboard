@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.2.0';
+  const APP_VERSION = '0.3.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -145,6 +145,15 @@
     fresh.append(Number.isFinite(last) ? `Rig sent the board ${L.dt(last)} (${L.ago(now - last)} ago). ` : '');
     if (Number.isFinite(rigAt)) fresh.append(`Checked ${L.hstr(rigAt)} hrs.`);
     add(fresh, refreshButton());
+
+    // D: and E: free space, sent by the rig with each push (null = not read or not sent yet).
+    const w = (rigData && rigData.writer) || {};
+    const disks = clear($('r-disks'));
+    const sent = Number.isFinite(last) ? `Sent ${L.hstr(last)} hrs, ${L.dstr(last)}` : 'Not sent yet';
+    [['D: free', w.free_d_gb], ['E: free', w.free_e_gb]].forEach(([label, gb]) => {
+      const m = L.diskMark(gb);
+      add(disks, readout(label, L.diskText(gb), L.DISK_WORD[m] || sent, m === 'stop' ? 'r-stop' : m === 'warn' ? 'r-warn' : ''));
+    });
 
     const note = clear($('r-note'));
     if (rigData && (!Number.isFinite(last) || now - last > L.WRITER_QUIET)) {
