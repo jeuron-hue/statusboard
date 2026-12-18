@@ -2,6 +2,11 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.3.0, 18/12/26 2053 hrs
+- Rig tab shows free space on the rig's D: and E: drives, in GB with one decimal, under the three readouts. 100 GB or less shows in the watch colour (Low, 100 GB mark), 40 GB or less in the fail colour (Very low, 40 GB mark). A drive the rig did not read shows "not read"; otherwise the card says when the rig sent the figures.
+- Database record: supabase/migrations 0003 (rig_writer free_d_gb and free_e_gb, board_rig_push_token takes them) and 0004 (board_rig returns them), both applied 18/12/26.
+- Tests for the free-space marks and for the two cards on the page.
+
 ## v0.2.0, 15/12/26 2201 hrs
 - Rig tab count now shows live bookings (running, booked or stale). It used to count only bookings waiting on Gary, so a running job showed as 0. It is in the needs-you colour when one waits on him, teal otherwise.
 - Wide screens (900 px and up) use the width: page up to 1320 px, Progress cards in 2 columns, 3 on very wide screens, each card's button at its foot. Phones unchanged.

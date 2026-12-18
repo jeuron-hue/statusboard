@@ -133,3 +133,19 @@ test('real rig file of 15/12/26: one running booking, six finished', () => {
   assert.equal(v.finished.length, 6);
   assert.equal(v.needs.length, 0);
 });
+
+test('free space marks: 100 GB or less warns, 40 GB or less stops, null is not read', () => {
+  assert.equal(L.diskMark(412.3), 'ok');
+  assert.equal(L.diskMark(100.1), 'ok');
+  assert.equal(L.diskMark(100), 'warn');
+  assert.equal(L.diskMark(40.1), 'warn');
+  assert.equal(L.diskMark(40), 'stop');
+  assert.equal(L.diskMark(0), 'stop');
+  assert.equal(L.diskMark('85.5'), 'warn'); // numeric columns can arrive as strings
+  assert.equal(L.diskMark(null), 'none');
+  assert.equal(L.diskMark(undefined), 'none');
+  assert.equal(L.diskMark('soon'), 'none');
+  assert.equal(L.diskText(412.34), '412.3 GB');
+  assert.equal(L.diskText(40), '40.0 GB');
+  assert.equal(L.diskText(null), 'not read');
+});

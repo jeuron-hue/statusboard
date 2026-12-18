@@ -160,6 +160,20 @@
     const needs = shown.filter(waitsOnGary);
     return { list, shown, finished, clashes, holder, freeAt, needs };
   }
+  // Free space on the rig's D: and E: drives (note B, agreed 16/12/26): the rig sends GB with one
+  // decimal; 100 GB or less is the warn mark, 40 GB or less the stop mark. Null means the rig
+  // could not read that drive, or has not sent figures yet: shown as "not read".
+  const DISK_WARN_GB = 100, DISK_STOP_GB = 40;
+  function diskMark(gb) {
+    if (gb === null || gb === undefined || gb === '') return 'none';
+    const v = Number(gb);
+    if (!Number.isFinite(v)) return 'none';
+    if (v <= DISK_STOP_GB) return 'stop';
+    if (v <= DISK_WARN_GB) return 'warn';
+    return 'ok';
+  }
+  const diskText = (gb) => (diskMark(gb) === 'none' ? 'not read' : `${Number(gb).toFixed(1)} GB`);
+  const DISK_WORD = { ok: '', warn: 'Low, 100 GB mark', stop: 'Very low, 40 GB mark', none: '' };
   const pname = (p) => (PROJECTS[p] ? PROJECTS[p][0] : p);
   const pidx = (p) => (PROJECTS[p] ? PROJECTS[p][1] : 2);
 
@@ -176,6 +190,7 @@
     dstr, hstr, dt, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
     bookings, status, live, span, overlaps, waitsOnGary, freeIn, rigView, pname, pidx,
+    DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

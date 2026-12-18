@@ -148,6 +148,8 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
   assert.equal(d.getElementById('count-rig').classList.contains('info'), false);
   assert.match(d.getElementById('count-rig').title, /2 live bookings, 1 waiting on you/);
   assert.match(text(d.getElementById('r-readouts')), /Rig now gate-rerun World Sim/);
+  // no figures from the rig yet: both drives say not read
+  assert.match(text(d.getElementById('r-disks')), /^D: free not read Not sent yet E: free not read Not sent yet$/);
   // headings in the order the rig page uses
   assert.deepEqual([...d.querySelectorAll('#r-table th')].map(text),
     ['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Status', 'Free in', 'Needs you']);
@@ -167,6 +169,29 @@ test('Rig count shows a running job that needs nothing from Gary', () => {
     assert.equal(c.classList.contains('zero'), false);
     d.getElementById('tab-rig').click();
     assert.match(text(d.querySelector('#r-table tbody tr')), /chest-go-B02 .*Running/);
+  });
+});
+
+test('Rig tab: D: and E: free space with warn and stop marks', () => {
+  const now = Date.now();
+  const data = sampleData(now);
+  data.rig.writer = { pushed_at: new Date(now - 5 * 60e3).toISOString(), lines_sent: 5, free_d_gb: 85.46, free_e_gb: 31.2 };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const [dd, ee] = [...d.querySelectorAll('#r-disks .readout')];
+    assert.equal(text(dd), 'D: free 85.5 GB Low, 100 GB mark');
+    assert.ok(dd.classList.contains('r-warn'));
+    assert.equal(text(ee), 'E: free 31.2 GB Very low, 40 GB mark');
+    assert.ok(ee.classList.contains('r-stop'));
+    // plenty left: normal colour, with when the figures were sent
+    data.rig.writer.free_d_gb = 412.3; data.rig.writer.free_e_gb = null;
+    d.querySelector('#r-fresh button').click();
+    await settle();
+    const [d2, e2] = [...d.querySelectorAll('#r-disks .readout')];
+    assert.match(text(d2), /^D: free 412\.3 GB Sent \d{4} hrs, \d{2}\/\d{2}\/\d{2}$/);
+    assert.equal(d2.className, 'readout');
+    assert.match(text(e2), /^E: free not read Sent /);
+    assert.equal(e2.className, 'readout');
   });
 });
 

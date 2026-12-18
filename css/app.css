@@ -64,6 +64,10 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
 .readout.r-need{background:var(--need-soft);border-color:var(--need)} .readout.r-need b{color:var(--need)}
 .readout.r-block{background:var(--block-soft);border-color:var(--block)} .readout.r-block b{color:var(--block)}
 .readout.r-ok b{color:var(--ok)}
+/* free space: warn mark (100 GB or less) in the watch colour, stop mark (40 GB or less) in the fail colour */
+.readouts.disks{grid-template-columns:repeat(2,minmax(0,1fr))}
+.readout.r-warn{background:var(--block-soft);border-color:var(--watch)} .readout.r-warn b,.readout.r-warn small{color:var(--watch)}
+.readout.r-stop{background:var(--fail-soft);border-color:var(--fail)} .readout.r-stop b,.readout.r-stop small{color:var(--fail)}
 .fresh{font-size:13px;line-height:18px;color:var(--ink-muted);margin:8px 2px 0}
 .fresh button{min-height:36px;padding:0 10px;font-size:13px;margin-left:6px}
 section{margin-top:16px}
@@ -148,6 +152,7 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--ink-muted);te
   main{max-width:1320px;padding:16px 24px 40px}
   .tabs{grid-template-columns:repeat(2,minmax(0,280px))}
   .readouts{grid-template-columns:repeat(3,minmax(0,320px))}
+  .readouts.disks{grid-template-columns:repeat(2,minmax(0,320px))}
   .list{grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px}
 }
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
