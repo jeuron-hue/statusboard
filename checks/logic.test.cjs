@@ -149,3 +149,29 @@ test('free space marks: 100 GB or less warns, 40 GB or less stops, null is not r
   assert.equal(L.diskText(40), '40.0 GB');
   assert.equal(L.diskText(null), 'not read');
 });
+
+test('news: newest run, stale before today in Singapore, cleaned strings and links', () => {
+  // NOW is 15/12/26 2000 hrs Singapore
+  const res = { latest: { run_date: '2026-12-15', received_at: iso(-12), data: {
+    run_date: '2026-12-15', start_sgt: '0707', end_sgt: '0719', sites_read: 2, sites_total: 9,
+    sites: [{ name: 'CNA', status: 'OK', headlines: [{ title: 'x'.repeat(500), link: 'https://cna.example/a' }, { title: 'y', link: 'data:text/html,hi' }] },
+      { name: 'BBC', status: 'weird' }],
+    breach_watch: [{ title: 'b', sites: ['CNA', 7, null], link: 'https://user:pw@x.example/' }] } } };
+  const v = L.newsView(res, NOW);
+  assert.equal(v.has, true);
+  assert.equal(v.stale, false);
+  assert.equal(v.sites[0].headlines[0].title.length, 300);
+  assert.equal(v.sites[0].headlines[0].link, 'https://cna.example/a');
+  assert.equal(v.sites[0].headlines[1].link, '');
+  assert.equal(v.sites[1].status, 'ERROR');
+  assert.equal(v.sites[1].tone, 'fail');
+  assert.deepEqual(v.breach[0].sites, ['CNA', '7']);
+  assert.equal(v.breach[0].link, '');
+  assert.equal(L.runText(v), 'Run 15/12/26, 0707 to 0719 hrs, 2 of 9 sites read');
+  // 16/12/26 0030 hrs Singapore: the 15/12 run is now out of date
+  assert.equal(L.newsView(res, Date.parse('2026-12-15T16:30:00Z')).stale, true);
+  assert.equal(L.newsView({ latest: null }, NOW).has, false);
+  assert.equal(L.newsView(null, NOW).has, false);
+  assert.equal(L.newsTone('PARTIAL'), 'watch');
+  assert.equal(L.sgtDate(NOW), '2026-12-15');
+});

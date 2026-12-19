@@ -1,4 +1,5 @@
-"""Tests for tools/rig_push.py: which lines it picks and how it reads the file. No network."""
+"""Tests for tools/rig_push.py (which lines it picks, how it reads the file) and tools/rig_news.py
+(when it sends news.json). No network: the send is replaced with a fake."""
 import datetime as dt
 import importlib.util
 import json
@@ -12,6 +13,9 @@ spec = importlib.util.spec_from_file_location('rig_push', os.path.join(HERE, '..
 rp = importlib.util.module_from_spec(spec)
 sys.dont_write_bytecode = True
 spec.loader.exec_module(rp)
+spec2 = importlib.util.spec_from_file_location('rig_news', os.path.join(HERE, '..', 'tools', 'rig_news.py'))
+rn = importlib.util.module_from_spec(spec2)
+spec2.loader.exec_module(rn)
 
 NOW = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.timezone.utc)
 
@@ -58,6 +62,91 @@ class Read(unittest.TestCase):
     def test_needs_a_token(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(rp.main(['--home', d, '--claims', os.path.join(d, 'none.jsonl')]), 2)
+
+
+NEWS = {'run_date': '2026-12-20', 'run_date_display': '20/12/26', 'start_sgt': '0707', 'end_sgt': '0721',
+        'sites_read': 9, 'sites_total': 9, 'sites': [{'name': 'CNA', 'status': 'OK', 'note': '', 'headlines': []}], 'breach_watch': []}
+
+
+class News(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = self.tmp.name
+        self.path = os.path.join(self.home, 'news.json')
+        with open(os.path.join(self.home, 'rig-token.txt'), 'w', encoding='utf-8') as f:
+            f.write('t' * 43 + '\n')
+        self.sent = []
+        self.fail = False
+        real = rn.send
+
+        def fake(token, news, mtime_iso, timeout=20):
+            if self.fail:
+                raise rn.urllib.error.URLError('offline')
+            self.sent.append(news['run_date'])
+            return {'run_date': news['run_date'], 'rows': 1}
+        rn.send = fake
+        self.addCleanup(setattr, rn, 'send', real)
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, news):
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump(news, f)
+
+    def run_once(self, *extra):
+        return rn.run(['--home', self.home, '--news', self.path, *extra])
+
+    def test_first_run_sends_even_an_old_file(self):
+        self.write(NEWS)
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(self.sent, ['2026-12-20'])
+
+    def test_unchanged_file_is_not_sent_again(self):
+        self.write(NEWS)
+        self.run_once()
+        self.run_once()
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.run_once('--force'), 0)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_changed_file_is_sent(self):
+        self.write(NEWS)
+        self.run_once()
+        self.write(dict(NEWS, run_date='2026-12-21'))
+        self.run_once()
+        self.assertEqual(self.sent, ['2026-12-20', '2026-12-21'])
+
+    def test_state_from_another_version_counts_as_changed(self):
+        self.write(NEWS)
+        with open(self.path, 'rb') as f:
+            sha = rn.digest(f.read())
+        self.assertTrue(rn.needs_send(None, sha))
+        self.assertTrue(rn.needs_send({'sha256': sha}, sha))
+        self.assertFalse(rn.needs_send({'v': rn.STATE_VERSION, 'sha256': sha}, sha))
+
+    def test_failed_send_is_tried_again(self):
+        self.write(NEWS)
+        self.fail = True
+        self.assertEqual(self.run_once(), 5)
+        self.fail = False
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(self.sent, ['2026-12-20'])
+
+    def test_missing_or_bad_file_sends_nothing(self):
+        self.assertEqual(self.run_once(), 1)
+        with open(self.path, 'w', encoding='utf-8') as f:
+            f.write('{"run_date": "2026-12-2')  # half written
+        self.assertEqual(self.run_once(), 3)
+        self.write({'sites': []})
+        self.assertEqual(self.run_once(), 3)
+        self.assertEqual(self.sent, [])
+
+    def test_run_safely_never_raises(self):
+        real = rn.run
+        rn.run = lambda argv=None: 1 / 0
+        try:
+            self.assertEqual(rn.run_safely(), 9)
+        finally:
+            rn.run = real
 
 
 if __name__ == '__main__':

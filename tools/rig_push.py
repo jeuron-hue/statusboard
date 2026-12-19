@@ -15,6 +15,10 @@ First time on the rig:  py rig_push.py --init     (makes the token, prints its f
 Every minute:           pyw rig_push.py           (Task Scheduler; pyw shows no window)
 Check by hand:          py rig_push.py --force --verbose
 
+News: after the booking push, the same run hands over to rig_news.py (kept beside this file),
+which sends E:\\rig-board\\news.json to the News tab when it changes. A missing or broken
+rig_news.py, or any news fault, never stops the booking push.
+
 Only the Python standard library is used.
 """
 import argparse
@@ -197,4 +201,12 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    rc = main()
+    # News tab (19/12/26): send news.json too. Never lets a news fault touch the booking push.
+    try:
+        sys.dont_write_bytecode = True
+        import rig_news
+        rig_news.run_safely()
+    except Exception:  # noqa: BLE001
+        pass
+    sys.exit(rc)

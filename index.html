@@ -21,7 +21,7 @@
     <div>
       <span class="code" id="stamp">SB · statusboard</span>
       <h1>Status board</h1>
-      <p class="sub" id="who">Gary's projects and the shared rig</p>
+      <p class="sub" id="who">Gary's projects, the shared rig and the rig news</p>
     </div>
     <button type="button" id="signout" hidden>Sign out</button>
   </header>
@@ -42,6 +42,7 @@
     <nav class="tabs" role="tablist" aria-label="Board">
       <button type="button" role="tab" id="tab-progress" aria-controls="panel-progress" aria-selected="true">Progress <span class="count zero" id="count-progress">0</span></button>
       <button type="button" role="tab" id="tab-rig" aria-controls="panel-rig" aria-selected="false" tabindex="-1">Rig <span class="count zero" id="count-rig">0</span></button>
+      <button type="button" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="false" tabindex="-1">News <span class="count zero" id="count-news">0</span></button>
     </nav>
 
     <section role="tabpanel" id="panel-progress" aria-labelledby="tab-progress">
@@ -61,9 +62,18 @@
       <div id="r-table"></div>
       <details id="r-done-wrap" hidden><summary id="r-done-sum">Show finished</summary><div id="r-done"></div></details>
     </section>
+
+    <section role="tabpanel" id="panel-news" aria-labelledby="tab-news" hidden>
+      <div class="readouts" id="n-readouts"></div>
+      <p class="fresh" id="n-fresh"></p>
+      <p class="err" id="n-err" role="alert" hidden></p>
+      <div id="n-note"></div>
+      <div id="n-breach"></div>
+      <div class="list" id="n-sites"></div>
+    </section>
   </div>
 
-  <footer><span id="version">v0.3.0</span> · dates dd/mm/yy, times Singapore</footer>
+  <footer><span id="version">v0.4.0</span> · dates dd/mm/yy, times Singapore</footer>
 </main>
 <div class="update" id="update" hidden><span>A new version is ready.</span><button type="button" id="reload">Reload</button></div>
 <script src="vendor/supabase-js-2.117.2.umd.js"></script>
