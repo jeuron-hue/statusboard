@@ -7,6 +7,9 @@
 // Rig rules come from the Rig booking board page (15/12/26): claims lines become bookings
 // keyed project|job; status cancelled, done, stale (no end 1 h past eta_end), running, booked;
 // live bookings sorted by start; finished ones hidden behind Show finished.
+// News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
+// date is before today in Singapore; every string is cut to length and drawn as text; a
+// headline links only to an https address with no user name or password in it.
 (function (root) {
   'use strict';
   const HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR;
@@ -177,6 +180,56 @@
   const pname = (p) => (PROJECTS[p] ? PROJECTS[p][0] : p);
   const pidx = (p) => (PROJECTS[p] ? PROJECTS[p][1] : 2);
 
+  // ---------- News ----------
+  const NEWS_STATUS = ['OK', 'PARTIAL', 'BOT CHECK', 'CONSENT WALL', 'PERMISSION PROMPT', 'TIMEOUT', 'ERROR'];
+  // Chip colour: OK green, PARTIAL watch, anything else (blocked, timed out, error) fail.
+  const newsTone = (st) => (st === 'OK' ? 'ok' : st === 'PARTIAL' ? 'watch' : 'fail');
+  const str = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n) : '');
+  function safeLink(v) {
+    if (typeof v !== 'string' || !v || v.length > 2000) return '';
+    let u;
+    try { u = new URL(v); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' || u.username || u.password || !u.hostname) return '';
+    return u.href;
+  }
+  // Today's date in Singapore as YYYY-MM-DD, to compare with run_date.
+  function sgtDate(ms) { const p = parts(ms); return `20${p.year}-${p.month}-${p.day}`; }
+  const hhmm = (v) => (typeof v === 'string' && /^\d{4}$/.test(v) ? v : '');
+  function cleanHeadline(h) {
+    h = h && typeof h === 'object' ? h : {};
+    return { title: str(h.title, 300) || '(no title)', time: str(h.time, 16), summary: str(h.summary, 600), link: safeLink(h.link) };
+  }
+  function newsView(res, now) {
+    const latest = res && typeof res === 'object' && res.latest && typeof res.latest === 'object' ? res.latest : null;
+    const d = latest && latest.data && typeof latest.data === 'object' ? latest.data : null;
+    if (!d) return { has: false };
+    const runDate = typeof d.run_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.run_date) ? d.run_date : str(latest.run_date, 10);
+    const sites = (Array.isArray(d.sites) ? d.sites : []).slice(0, 20).map((x) => {
+      x = x && typeof x === 'object' ? x : {};
+      const status = NEWS_STATUS.includes(x.status) ? x.status : 'ERROR';
+      return {
+        name: str(x.name, 60) || '?', status, tone: newsTone(status), note: str(x.note, 300),
+        headlines: (Array.isArray(x.headlines) ? x.headlines : []).slice(0, 40).map(cleanHeadline),
+      };
+    });
+    const breach = (Array.isArray(d.breach_watch) ? d.breach_watch : []).slice(0, 40).map((b) => {
+      const h = cleanHeadline(b);
+      h.sites = (Array.isArray(b && b.sites) ? b.sites : []).slice(0, 12).map((s) => str(s, 60)).filter(Boolean);
+      return h;
+    });
+    const read = Number.isFinite(d.sites_read) ? d.sites_read : sites.filter((x) => x.status === 'OK' || x.status === 'PARTIAL').length;
+    const total = Number.isFinite(d.sites_total) ? d.sites_total : sites.length;
+    return {
+      has: true, runDate, runMs: t(runDate), start: hhmm(d.start_sgt), end: hhmm(d.end_sgt), read, total,
+      sites, breach, stale: !runDate || runDate < sgtDate(now), received: t(latest.received_at),
+      headlines: sites.reduce((n, x) => n + x.headlines.length, 0),
+    };
+  }
+  function runText(v) {
+    const when = v.start && v.end ? `${v.start} to ${v.end} hrs` : v.start ? `from ${v.start} hrs` : '';
+    return [Number.isFinite(v.runMs) ? 'Run ' + dstr(v.runMs) : 'Run date not given', when, `${v.read} of ${v.total} sites read`].filter(Boolean).join(', ');
+  }
+
   // A bare name signs in as that person's aichat login, as aichat does: gary -> garyaichat@travelboard.local.
   function loginEmail(name) {
     let e = String(name || '').trim().toLowerCase();
@@ -191,6 +244,7 @@
     cleanArea, areaSort, isStale, progressView, dueText,
     bookings, status, live, span, overlaps, waitsOnGary, freeIn, rigView, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
+    NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

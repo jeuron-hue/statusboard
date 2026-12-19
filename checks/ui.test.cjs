@@ -1,5 +1,5 @@
 // Page test: loads index.html in jsdom with a fake Supabase client, signs in, and checks
-// what each tab shows. No network: the fake answers the three board_* reads.
+// what each tab shows. No network: the fake answers the four board_* reads.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -55,6 +55,7 @@ function fakeSupabase(opts) {
       if (name === 'board_me') return { data: { name: 'Gary' }, error: null };
       if (name === 'board_progress') return { data: opts.data.progress, error: null };
       if (name === 'board_rig') return { data: opts.data.rig, error: null };
+      if (name === 'board_news') return { data: opts.data.news || { latest: null }, error: null };
       return { data: null, error: { message: 'unknown' } };
     },
   };
@@ -194,6 +195,72 @@ test('Rig tab: D: and E: free space with warn and stop marks', () => {
     assert.equal(e2.className, 'readout');
   });
 });
+
+// Today's date in Singapore as YYYY-MM-DD, and a day before it.
+const sgtDay = (ms) => new Date(ms + 8 * H).toISOString().slice(0, 10);
+function sampleNews(runDate) {
+  return { latest: { run_date: runDate, received_at: new Date().toISOString(), data: {
+    run_date: runDate, run_date_display: 'x', start_sgt: '0707', end_sgt: '0721', sites_read: 8, sites_total: 9,
+    sites: [
+      { name: 'CNA', status: 'OK', note: '', headlines: [
+        { title: 'Budget <img src=x onerror=alert(1)>', time: '0650', summary: 'Sum one.', link: 'https://www.channelnewsasia.com/a' },
+        { title: 'Sneaky', time: '0640', summary: '', link: 'javascript:alert(1)' }] },
+      { name: 'BBC', status: 'BOT CHECK', note: 'Check page shown', headlines: [] },
+      { name: 'AP', status: 'PARTIAL', note: '', headlines: [{ title: 'Storm', time: '', summary: '', link: 'http://apnews.com/b' }] },
+    ],
+    breach_watch: [{ title: 'Big breach', time: '0600', sites: ['CNA', 'Reuters'], summary: 'Data leak.', link: 'https://www.reuters.com/c' }],
+  } } };
+}
+
+test('News tab: breach watch first, site chips, safe links, run time', () => {
+  const data = sampleData(Date.now());
+  data.news = sampleNews(sgtDay(Date.now()));
+  return page({ signedIn: true, data }, async ({ d, calls }) => {
+    assert.ok(calls.rpc.includes('board_news'));
+    d.getElementById('tab-news').click();
+    assert.equal(d.getElementById('panel-news').hidden, false);
+    assert.equal(d.getElementById('panel-rig').hidden, true);
+    // breach watch on top, with its link and sites
+    const br = d.querySelector('#n-breach .breach');
+    assert.match(text(br), /^BREACH WATCH Big breach 0600 hrs · CNA, Reuters Data leak\.$/);
+    assert.equal(br.querySelector('a').getAttribute('href'), 'https://www.reuters.com/c');
+    // one card per site in feeder order, with its status chip
+    const cards = [...d.querySelectorAll('#n-sites .site')];
+    assert.deepEqual(cards.map((c) => text(c.querySelector('.top'))), ['CNA OK', 'BBC BOT CHECK', 'AP PARTIAL']);
+    assert.deepEqual(cards.map((c) => c.querySelector('.chip').className), ['chip t-ok', 'chip t-fail', 'chip t-watch']);
+    // titles are text, links only https
+    assert.equal(d.querySelectorAll('#n-sites img').length, 0);
+    const links = [...cards[0].querySelectorAll('a')];
+    assert.equal(links.length, 1);
+    assert.equal(links[0].getAttribute('href'), 'https://www.channelnewsasia.com/a');
+    assert.equal(links[0].rel, 'noopener noreferrer');
+    assert.match(text(links[0]), /Budget <img/);
+    assert.equal(cards[2].querySelector('a'), null); // http: not linked
+    assert.match(text(cards[1]), /Check page shown No headlines\./);
+    // run time, sites read, no stale note; count is the breach items
+    assert.match(text(d.getElementById('n-fresh')), /^Run \d\d\/\d\d\/\d\d, 0707 to 0721 hrs, 8 of 9 sites read\./);
+    assert.match(text(d.getElementById('n-readouts')), /Sites read 8 of 9 .*Breach watch 1 Big breach/);
+    assert.equal(text(d.getElementById('n-note')), '');
+    assert.equal(text(d.getElementById('count-news')), '1');
+  });
+});
+
+test('News tab: flagged out of date when the newest run is before today', () => {
+  const data = sampleData(Date.now());
+  data.news = sampleNews(sgtDay(Date.now() - 24 * H));
+  data.news.latest.data.breach_watch = [];
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-news').click();
+    assert.match(text(d.getElementById('n-note')), /^Out of date The newest news is from \d\d\/\d\d\/\d\d, before today\./);
+    assert.equal(d.getElementById('n-breach').children.length, 0);
+    assert.ok(d.getElementById('count-news').classList.contains('zero'));
+  });
+});
+
+test('News tab: nothing sent yet', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
+  d.getElementById('tab-news').click();
+  assert.match(text(d.getElementById('n-sites')), /No news on the board yet/);
+}));
 
 test('an account not on the board is signed out', () => page({ signedIn: true, member: false, data: sampleData(Date.now()) }, async ({ d, calls }) => {
   assert.equal(calls.signOut, 1);

@@ -72,7 +72,7 @@ const REQUIRED = [
   'vendor/fonts/jetbrains-mono-latin-400-normal.woff2', 'vendor/fonts/jetbrains-mono-latin-500-normal.woff2',
   'vendor/fonts/LICENSE-source-sans-3.txt', 'vendor/fonts/LICENSE-jetbrains-mono.txt',
   'supabase/migrations/0001_board.sql',
-  'checks/static.cjs', 'checks/logic.test.cjs', 'checks/ui.test.cjs', 'checks/rig_push_test.py', 'tools/icons.py', 'tools/rig_push.py',
+  'checks/static.cjs', 'checks/logic.test.cjs', 'checks/ui.test.cjs', 'checks/rig_push_test.py', 'tools/icons.py', 'tools/rig_push.py', 'tools/rig_news.py',
   'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'package.json', 'package-lock.json', '.gitattributes', '.gitignore',
 ];
 const ALLOWED_EXTRA = [/^supabase\/migrations\/\d{4}_[a-z0-9_]+\.sql$/, /^\.github\/.+/];

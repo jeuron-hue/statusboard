@@ -1,10 +1,10 @@
-// statusboard app: sign-in, reading the board, drawing the two tabs.
+// statusboard app: sign-in, reading the board, drawing the three tabs.
 // Reads only through the board_* functions in Supabase (schema board, travelboard project).
 // The key below is the project's publishable key: it identifies the project and grants
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.3.0';
+  const APP_VERSION = '0.4.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -34,6 +34,7 @@
   // ---------- state ----------
   let progressRows = null, progressAt = NaN;
   let rigData = null, rigAt = NaN;
+  let newsData = null, newsAt = NaN;
   let timer = null, busy = false;
 
   // ---------- Progress tab ----------
@@ -175,6 +176,70 @@
     if (v.finished.length) add(done, rigTable(v.finished, [], now));
   }
 
+  // ---------- News tab ----------
+  // Every string comes from news.json, which the rig feeder builds from news sites: drawn as text
+  // only, and a title is a link only when L.safeLink allows it (https, no user name or password).
+  function headline(h, cls, extra) {
+    const item = el('li', cls);
+    const title = h.link ? el('a', 'hl', h.title) : el('span', 'hl', h.title);
+    if (h.link) { title.href = h.link; title.target = '_blank'; title.rel = 'noopener noreferrer'; }
+    add(item, title);
+    const meta = [h.time ? h.time + (/^\d{4}$/.test(h.time) ? ' hrs' : '') : '', extra || ''].filter(Boolean).join(' · ');
+    if (meta) add(item, el('small', 'hmeta', meta));
+    if (h.summary) add(item, el('p', 'hsum', h.summary));
+    return item;
+  }
+  function drawNews() {
+    const now = Date.now();
+    const v = L.newsView(newsData, now);
+    const ro = clear($('n-readouts'));
+    const note = clear($('n-note'));
+    const breach = clear($('n-breach'));
+    const list = clear($('n-sites'));
+    const fresh = clear($('n-fresh'));
+    if (!v.has) {
+      setCount('count-news', 0, 'No news yet');
+      add(ro, readout('News run', 'None', 'Nothing sent yet'), readout('Sites read', '0', ''), readout('Breach watch', '0', ''));
+      if (Number.isFinite(newsAt)) fresh.append(`Checked ${L.hstr(newsAt)} hrs.`);
+      add(fresh, refreshButton());
+      add(list, el('p', 'empty', newsData ? 'No news on the board yet. It fills once the rig sends news.json.' : 'Loading.'));
+      return;
+    }
+    add(ro,
+      readout('News run', Number.isFinite(v.runMs) ? L.dstr(v.runMs) : '?', v.start && v.end ? `${v.start} to ${v.end} hrs` : '', v.stale ? 'r-block' : 'r-ok'),
+      readout('Sites read', `${v.read} of ${v.total}`, `${v.headlines} headline${v.headlines === 1 ? '' : 's'}`, v.read < v.total ? 'r-block' : ''),
+      readout('Breach watch', String(v.breach.length), v.breach[0] ? v.breach[0].title : 'Nothing flagged', v.breach.length ? 'r-need' : ''));
+    setCount('count-news', v.breach.length, `${v.breach.length} breach watch item${v.breach.length === 1 ? '' : 's'}` + (v.stale ? ', news is out of date' : ''));
+    fresh.append(L.runText(v) + '. ');
+    if (Number.isFinite(v.received)) fresh.append(`Rig sent it ${L.dt(v.received)}. `);
+    if (Number.isFinite(newsAt)) fresh.append(`Checked ${L.hstr(newsAt)} hrs.`);
+    add(fresh, refreshButton());
+    if (v.stale) {
+      const n = el('div', 'note stale');
+      add(n, el('span', 'stamp', 'Out of date'),
+        el('p', null, `The newest news is from ${Number.isFinite(v.runMs) ? L.dstr(v.runMs) : 'an unknown day'}, before today. The feeder may not have run yet, or the rig has not sent today's file.`));
+      add(note, n);
+    }
+    if (v.breach.length) {
+      const box = el('div', 'breach');
+      add(box, el('h2', 'breach-h', 'BREACH WATCH'));
+      const ul = el('ul', 'hls');
+      v.breach.forEach((b) => add(ul, headline(b, null, b.sites.join(', '))));
+      add(breach, add(box, ul));
+    }
+    v.sites.forEach((x) => {
+      const card = el('article', 'site t-' + x.tone);
+      add(card, add(el('div', 'top'), el('span', 'name', x.name), el('span', 'chip t-' + x.tone, x.status)));
+      if (x.note) add(card, el('p', 'detail', x.note));
+      if (x.headlines.length) {
+        const ul = el('ul', 'hls');
+        x.headlines.forEach((h) => add(ul, headline(h)));
+        add(card, ul);
+      } else add(card, el('p', 'detail', 'No headlines.'));
+      add(list, card);
+    });
+  }
+
   // ---------- shared ----------
   // Tab counts. Progress counts areas that need Gary. Rig counts live bookings (running, booked
   // or stale), shown in the needs-you colour only when one of them waits on Gary.
@@ -207,14 +272,17 @@
     busy = true;
     stamp();
     try {
-      const [p, r] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig')]);
-      if ([p, r].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
+      const [p, r, n] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news')]);
+      if ([p, r, n].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
       if (p.status === 'fulfilled') { progressRows = Array.isArray(p.value) ? p.value : []; progressAt = Date.now(); showErr('p-err', ''); }
       else showErr('p-err', `Could not reach the board.${Number.isFinite(progressAt) ? ` Showing what was read at ${L.hstr(progressAt)} hrs.` : ''}`);
       if (r.status === 'fulfilled') { rigData = r.value || {}; rigAt = Date.now(); showErr('r-err', ''); }
       else showErr('r-err', `Could not reach the board.${Number.isFinite(rigAt) ? ` Showing what was read at ${L.hstr(rigAt)} hrs.` : ''}`);
+      if (n.status === 'fulfilled') { newsData = n.value || {}; newsAt = Date.now(); showErr('n-err', ''); }
+      else showErr('n-err', `Could not reach the board.${Number.isFinite(newsAt) ? ` Showing what was read at ${L.hstr(newsAt)} hrs.` : ''}`);
       drawProgress();
       drawRig();
+      drawNews();
     } finally {
       busy = false;
     }
@@ -226,7 +294,7 @@
   function stopPolling() { if (timer) clearInterval(timer); timer = null; }
 
   // ---------- tabs ----------
-  const TABS = ['progress', 'rig'];
+  const TABS = ['progress', 'rig', 'news'];
   function pick(name, focus) {
     TABS.forEach((t) => {
       const on = t === name;
@@ -252,11 +320,11 @@
   // ---------- sign-in ----------
   function signedOutView(msg) {
     stopPolling();
-    progressRows = null; rigData = null; progressAt = NaN; rigAt = NaN;
+    progressRows = null; rigData = null; newsData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN;
     $('app').hidden = true;
     $('signout').hidden = true;
     $('signin').hidden = false;
-    $('who').textContent = "Gary's projects and the shared rig";
+    $('who').textContent = "Gary's projects, the shared rig and the rig news";
     showErr('signin-err', msg || '');
   }
   async function refused() {
@@ -279,6 +347,7 @@
     pick(tab);
     drawProgress();
     drawRig();
+    drawNews();
     await load();
     startPolling();
   }

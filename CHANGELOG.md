@@ -2,6 +2,12 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.4.0, 19/12/26 2236 hrs
+- New News tab: the rig news feeder's morning run (news.json). BREACH WATCH sits on top when it has items, then one card per site in the feeder's order with a status chip (OK green, PARTIAL amber, BOT CHECK, CONSENT WALL, PERMISSION PROMPT, TIMEOUT or ERROR red) and its headlines; titles link to their articles when the link is a plain https address. Shows the run time and how many sites were read, and an Out of date note when the newest run is from before today. The tab count is the number of breach watch items.
+- Database record: supabase/migrations 0005 (board.news, one row per run_date; public.board_news_push_token for the rig and public.board_news for the page, members only), applied 19/12/26.
+- Rig: new tools/rig_news.py sends news.json when its contents change, and always on its first run. rig_push.py calls it at the end of each run, so it keeps the 1-minute cadence; a news fault never stops the booking push.
+- Tests for the News tab, the news rules and the news sender.
+
 ## v0.3.0, 18/12/26 2053 hrs
 - Rig tab shows free space on the rig's D: and E: drives, in GB with one decimal, under the three readouts. 100 GB or less shows in the watch colour (Low, 100 GB mark), 40 GB or less in the fail colour (Very low, 40 GB mark). A drive the rig did not read shows "not read"; otherwise the card says when the rig sent the figures.
 - Database record: supabase/migrations 0003 (rig_writer free_d_gb and free_e_gb, board_rig_push_token takes them) and 0004 (board_rig returns them), both applied 18/12/26.

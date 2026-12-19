@@ -48,8 +48,8 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--o
 button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visible,[role=tab]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* tabs */
-.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 0;background:var(--paper)}
-.tabs [role=tab]{width:100%;gap:8px}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 0;background:var(--paper)}
+.tabs [role=tab]{width:100%;gap:8px;padding:0 8px}
 .tabs [role=tab][aria-selected=true]{border:2px solid var(--accent);color:var(--accent);background:var(--accent-soft)}
 .count{font:500 12px/18px var(--font-mono);padding:0 7px;border-radius:4px;background:var(--need);color:var(--on-state)}
 .count.zero{background:transparent;color:var(--ink-muted);border:1px solid var(--line-strong)}
@@ -135,6 +135,23 @@ td.t small{display:block;color:var(--ink-muted);font-size:11px}
   td.t small{display:inline;margin-right:6px}
 }
 
+/* news: breach watch on top in the needs-you colour, then one card per site with its status chip
+   (OK green, PARTIAL watch, blocked or failed in the fail colour) and its headlines as links */
+.note.stale{background:var(--block-soft);border-color:var(--watch)} .note.stale .stamp{color:var(--watch)}
+.breach{margin-top:12px;background:var(--need-soft);border:2px solid var(--need);border-radius:4px;padding:12px}
+.breach-h{font:500 13px/18px var(--font-mono);letter-spacing:.06em;color:var(--need)}
+.site{background:var(--paper-raised);border:1px solid var(--line);border-left-width:6px;border-radius:4px;padding:12px}
+.site.t-ok{border-left-color:var(--ok)} .site.t-watch{border-left-color:var(--watch)} .site.t-fail{border-left-color:var(--fail)}
+.chip{display:inline-block;flex:none;font-size:12px;line-height:18px;padding:1px 8px;border-radius:4px;white-space:nowrap;font-weight:600;color:var(--on-state)}
+.chip.t-ok{background:var(--ok)} .chip.t-watch{background:var(--watch)} .chip.t-fail{background:var(--fail)}
+.hls{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
+.hls li{border-top:1px solid var(--line);padding-top:8px}
+.hls li:first-child{border-top:0;padding-top:0}
+.hl{font-weight:600;overflow-wrap:anywhere}
+a.hl{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.hmeta{display:block;font:12px/16px var(--font-mono);color:var(--ink-muted);margin-top:2px}
+.hsum{margin:4px 0 0;font-size:13px;line-height:18px;color:var(--ink-muted)}
+
 /* sign-in */
 .signin{background:var(--paper-raised);border:1px solid var(--line);border-radius:6px;padding:16px;margin-top:16px}
 .signin label{display:block;font-weight:600;margin-top:12px}
@@ -150,7 +167,7 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--ink-muted);te
    the single column above. */
 @media(min-width:900px){
   main{max-width:1320px;padding:16px 24px 40px}
-  .tabs{grid-template-columns:repeat(2,minmax(0,280px))}
+  .tabs{grid-template-columns:repeat(3,minmax(0,280px))}
   .readouts{grid-template-columns:repeat(3,minmax(0,320px))}
   .readouts.disks{grid-template-columns:repeat(2,minmax(0,320px))}
   .list{grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px}
