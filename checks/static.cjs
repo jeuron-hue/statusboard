@@ -114,7 +114,8 @@ if (exists('CHANGELOG.md')) changelogProblems(read('CHANGELOG.md'), appVersion).
 
 // ---------- CSP and web addresses ----------
 const SUPA = 'https://nnnnonspfljdkrxstslw.supabase.co';
-const ADDRESSES_OK = [SUPA, 'https://claude.ai/']; // the board, and where the Open button may go
+const JOURNAL = 'https://claude.ai/project/019ec409-5a04-7023-8a1c-0137cf9d699b'; // banner link (20/12/26)
+const ADDRESSES_OK = [SUPA, 'https://claude.ai/', JOURNAL]; // the board, where the Open button may go, the Daily Journaling project
 const csp = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/) || [])[1];
 if (!csp) fail('no Content-Security-Policy meta in index.html');
 else {

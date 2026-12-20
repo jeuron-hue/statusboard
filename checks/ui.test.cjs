@@ -204,7 +204,7 @@ function sampleNews(runDate) {
     sites: [
       { name: 'CNA', status: 'OK', note: '', headlines: [
         { title: 'Budget <img src=x onerror=alert(1)>', time: '0650', summary: 'Sum one.', link: 'https://www.channelnewsasia.com/a' },
-        { title: 'Sneaky', time: '0640', summary: '', link: 'javascript:alert(1)' }] },
+        { title: 'Sneaky', time: '0640', summary: '', link: 'javascript:alert(1)', topic: 'Geopolitics' }] },
       { name: 'BBC', status: 'BOT CHECK', note: 'Check page shown', headlines: [] },
       { name: 'AP', status: 'PARTIAL', note: '', headlines: [{ title: 'Storm', time: '', summary: '', link: 'http://apnews.com/b' }] },
     ],
@@ -224,10 +224,15 @@ test('News tab: breach watch first, site chips, safe links, run time', () => {
     const br = d.querySelector('#n-breach .breach');
     assert.match(text(br), /^BREACH WATCH Big breach 0600 hrs · CNA, Reuters Data leak\.$/);
     assert.equal(br.querySelector('a').getAttribute('href'), 'https://www.reuters.com/c');
-    // one card per site in feeder order, with its status chip
-    const cards = [...d.querySelectorAll('#n-sites .site')];
-    assert.deepEqual(cards.map((c) => text(c.querySelector('.top'))), ['CNA OK', 'BBC BOT CHECK', 'AP PARTIAL']);
-    assert.deepEqual(cards.map((c) => c.querySelector('.chip').className), ['chip t-ok', 'chip t-fail', 'chip t-watch']);
+    // one card per topic in Gary's order, each headline with its site
+    const cards = [...d.querySelectorAll('#n-sites .topic')];
+    assert.deepEqual(cards.map((c) => text(c.querySelector('.top'))),
+      ['Singapore 1', 'AI and tech 0', 'Geopolitics 1', 'Chemistry 0', 'Weather and hazards 1']);
+    assert.match(text(cards[0]), /Budget <img.*0650 hrs · CNA Sum one\./);
+    assert.match(text(cards[2]), /Sneaky 0640 hrs · CNA/); // CNA story with no Singapore word: tagged by the feeder
+    assert.match(text(cards[4]), /Storm AP/);
+    assert.match(text(cards[1]), /Nothing today\./);
+    assert.match(text(d.getElementById('n-sites')), /1 of 3 headlines carry the feeder's topic/);
     // titles are text, links only https
     assert.equal(d.querySelectorAll('#n-sites img').length, 0);
     const links = [...cards[0].querySelectorAll('a')];
@@ -235,8 +240,16 @@ test('News tab: breach watch first, site chips, safe links, run time', () => {
     assert.equal(links[0].getAttribute('href'), 'https://www.channelnewsasia.com/a');
     assert.equal(links[0].rel, 'noopener noreferrer');
     assert.match(text(links[0]), /Budget <img/);
-    assert.equal(cards[2].querySelector('a'), null); // http: not linked
-    assert.match(text(cards[1]), /Check page shown No headlines\./);
+    assert.equal(cards[2].querySelector('a'), null); // javascript: not linked
+    assert.equal(cards[4].querySelector('a'), null); // http: not linked
+    // site status chips under Sources, opened because some are not OK
+    const src = d.querySelector('#n-sites details.sources');
+    assert.equal(src.open, true);
+    assert.equal(text(src.querySelector('summary')), 'Sources: 3 sites, 2 not OK');
+    const sites = [...src.querySelectorAll('.site')];
+    assert.deepEqual(sites.map((c) => text(c.querySelector('.top'))), ['CNA OK', 'BBC BOT CHECK', 'AP PARTIAL']);
+    assert.deepEqual(sites.map((c) => c.querySelector('.chip').className), ['chip t-ok', 'chip t-fail', 'chip t-watch']);
+    assert.match(text(sites[1]), /Check page shown · 0 headlines/);
     // run time, sites read, no stale note; count is the breach items
     assert.match(text(d.getElementById('n-fresh')), /^Run \d\d\/\d\d\/\d\d, 0707 to 0721 hrs, 8 of 9 sites read\./);
     assert.match(text(d.getElementById('n-readouts')), /Sites read 8 of 9 .*Breach watch 1 Big breach/);
@@ -256,6 +269,14 @@ test('News tab: flagged out of date when the newest run is before today', () => 
     assert.ok(d.getElementById('count-news').classList.contains('zero'));
   });
 });
+
+test('banner links to the Daily Journaling project', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
+  const a = d.getElementById('journal');
+  assert.equal(text(a), 'Daily Journaling');
+  assert.equal(a.getAttribute('href'), 'https://claude.ai/project/019ec409-5a04-7023-8a1c-0137cf9d699b');
+  assert.equal(a.target, '_blank');
+  assert.equal(a.rel, 'noopener noreferrer');
+}));
 
 test('News tab: nothing sent yet', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
   d.getElementById('tab-news').click();
