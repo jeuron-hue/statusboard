@@ -175,3 +175,40 @@ test('news: newest run, stale before today in Singapore, cleaned strings and lin
   assert.equal(L.newsTone('PARTIAL'), 'watch');
   assert.equal(L.sgtDate(NOW), '2026-12-15');
 });
+
+test("news: grouped by topic in Gary's order, feeder topic first, then key words, then site", () => {
+  assert.deepEqual(L.NEWS_TOPICS, ['Singapore', 'AI and tech', 'Geopolitics', 'Chemistry', 'Weather and hazards']);
+  assert.equal(L.feederTopic('AI + tech'), 'AI and tech');
+  assert.equal(L.feederTopic('weather and hazards'), 'Weather and hazards');
+  assert.equal(L.feederTopic('Sport'), '');
+  assert.equal(L.feederTopic(7), '');
+  const g = (title, site, summary) => L.guessTopic({ title, summary: summary || '' }, site);
+  assert.equal(g('Seedly hit by data breach', 'CNA', 'Seedly has notified the PDPC.'), 'Singapore');
+  assert.equal(g('Typhoon hits Philippines', 'Reuters'), 'Weather and hazards');
+  assert.equal(g('New catalyst cuts solvent use', 'Guardian'), 'Chemistry');
+  assert.equal(g('OpenAI ships a new model', 'BBC'), 'AI and tech');
+  assert.equal(g('AI rules agreed in Brussels', 'AP'), 'AI and tech');
+  assert.equal(g('Said in passing', 'AP'), 'Geopolitics');
+  assert.equal(g('Gadget review', 'The Verge'), 'AI and tech');
+  assert.equal(g('A rare find', 'C&EN'), 'Chemistry');
+  assert.equal(g('Budget day', 'Straits Times'), 'Singapore');
+  assert.equal(L.timeKey('20/12/26 0607 hrs', ''), '2612200607');
+  assert.equal(L.timeKey('0607', '2026-12-20'), '2612200607');
+  assert.equal(L.timeKey('', '2026-12-20'), '');
+  const raw = { run_date: '2026-12-20', sites: [
+    { name: 'CNA', status: 'OK', headlines: [
+      { title: 'Older Singapore item', time: '19/12/26 1500 hrs' },
+      { title: 'Newer Singapore item', time: '20/12/26 0600 hrs' },
+      { title: 'Tagged item', time: '0700', topic: 'Chemistry' }] },
+    { name: 'Reuters', status: 'OK', headlines: [{ title: 'Untimed world item' }, { title: 'Timed world item', time: '20/12/26 0100 hrs' }] }] };
+  const v = L.newsView({ latest: { run_date: '2026-12-20', data: raw } }, NOW);
+  const tp = L.newsTopics(v, raw);
+  assert.equal(tp.total, 5);
+  assert.equal(tp.tagged, 1);
+  const by = Object.fromEntries(tp.groups.map((x) => [x.name, x.items.map((h) => `${h.title}|${h.site}`)]));
+  assert.deepEqual(tp.groups.map((x) => x.name), L.NEWS_TOPICS);
+  assert.deepEqual(by.Singapore, ['Newer Singapore item|CNA', 'Older Singapore item|CNA']);
+  assert.deepEqual(by.Chemistry, ['Tagged item|CNA']);
+  assert.deepEqual(by.Geopolitics, ['Timed world item|Reuters', 'Untimed world item|Reuters']);
+  assert.deepEqual(by['Weather and hazards'], []);
+});

@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.4.0';
+  const APP_VERSION = '0.5.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -227,17 +227,36 @@
       v.breach.forEach((b) => add(ul, headline(b, null, b.sites.join(', '))));
       add(breach, add(box, ul));
     }
-    v.sites.forEach((x) => {
-      const card = el('article', 'site t-' + x.tone);
-      add(card, add(el('div', 'top'), el('span', 'name', x.name), el('span', 'chip t-' + x.tone, x.status)));
-      if (x.note) add(card, el('p', 'detail', x.note));
-      if (x.headlines.length) {
+    // Headlines by topic (Gary's order), each with the site it came from.
+    const raw = newsData && newsData.latest && typeof newsData.latest.data === 'object' ? newsData.latest.data : null;
+    const tp = L.newsTopics(v, raw);
+    tp.groups.forEach((g) => {
+      const card = el('article', 'topic');
+      add(card, add(el('div', 'top'), el('h2', 'name', g.name), el('span', 'tcount', String(g.items.length))));
+      if (g.items.length) {
         const ul = el('ul', 'hls');
-        x.headlines.forEach((h) => add(ul, headline(h)));
+        g.items.forEach((h) => add(ul, headline(h, null, h.site)));
         add(card, ul);
-      } else add(card, el('p', 'detail', 'No headlines.'));
+      } else add(card, el('p', 'detail', 'Nothing today.'));
       add(list, card);
     });
+    if (tp.total && tp.tagged < tp.total) {
+      add(list, el('p', 'fresh tnote', tp.tagged
+        ? `${tp.tagged} of ${tp.total} headlines carry the feeder's topic; the app sorted the rest by key words and the site's usual beat.`
+        : 'The app sorted these by key words and the site\'s usual beat; the feeder does not give topics yet.'));
+    }
+    // Each site's status, folded away under the topics.
+    const wrap = el('details', 'sources');
+    const bad = v.sites.filter((x) => x.status !== 'OK').length;
+    add(wrap, el('summary', null, `Sources: ${v.sites.length} site${v.sites.length === 1 ? '' : 's'}` + (bad ? `, ${bad} not OK` : ', all OK')));
+    v.sites.forEach((x) => {
+      const row = el('div', 'site t-' + x.tone);
+      add(row, add(el('div', 'top'), el('span', 'name', x.name), el('span', 'chip t-' + x.tone, x.status)));
+      add(row, el('p', 'detail', [x.note, `${x.headlines.length} headline${x.headlines.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')));
+      add(wrap, row);
+    });
+    if (bad) wrap.open = true;
+    add(list, wrap);
   }
 
   // ---------- shared ----------

@@ -9,7 +9,8 @@
 // live bookings sorted by start; finished ones hidden behind Show finished.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
-// headline links only to an https address with no user name or password in it.
+// headline links only to an https address with no user name or password in it. Headlines are
+// grouped by Gary's news topics (20/12/26), see newsTopics.
 (function (root) {
   'use strict';
   const HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR;
@@ -230,6 +231,62 @@
     return [Number.isFinite(v.runMs) ? 'Run ' + dstr(v.runMs) : 'Run date not given', when, `${v.read} of ${v.total} sites read`].filter(Boolean).join(', ');
   }
 
+  // News topics (20/12/26, Gary's order from his news preferences). A headline keeps the
+  // feeder's own "topic" when it names one of these. Otherwise the app guesses: key words in
+  // the title and summary first (Singapore, then weather, chemistry, AI and tech), then the
+  // site's usual beat, and world news sites fall to Geopolitics.
+  const NEWS_TOPICS = ['Singapore', 'AI and tech', 'Geopolitics', 'Chemistry', 'Weather and hazards'];
+  const topicKey = (v) => String(v).toLowerCase().replace(/[^a-z]/g, '').replace(/and/g, '');
+  const TOPIC_BY_KEY = {};
+  NEWS_TOPICS.forEach((n) => { TOPIC_BY_KEY[topicKey(n)] = n; });
+  Object.assign(TOPIC_BY_KEY, { aitech: 'AI and tech', ai: 'AI and tech', tech: 'AI and tech', technology: 'AI and tech',
+    weather: 'Weather and hazards', hazards: 'Weather and hazards', world: 'Geopolitics', chem: 'Chemistry', sg: 'Singapore' });
+  function feederTopic(v) {
+    if (typeof v !== 'string' || !v || v.length > 40) return '';
+    return TOPIC_BY_KEY[topicKey(v)] || '';
+  }
+  const TOPIC_WORDS = [
+    ['Singapore', /\bsingapore(an|ans)?\b|\bpaynow\b|\bsengkang\b|\btampines\b|\bjurong\b|\bwoodlands\b|\bchangi\b/i, /\b(CPF|HDB|BTO|MRT|LTA|PDPC|MAS|NEA|MOM|MOH|SAF|SPF|PUB|CSA|NRIC)\b/],
+    ['Weather and hazards', /\bweather\b|\bstorms?\b|\btyphoons?\b|\bcyclones?\b|\bhurricanes?\b|\bfloods?\b|\bflooding\b|\bearthquakes?\b|\bquakes?\b|\btsunamis?\b|\bvolcan(o|oes|ic)\b|\beruption\b|\bwildfires?\b|\bbushfires?\b|\bheat ?waves?\b|\bhaze\b|\bmonsoon\b|\blandslides?\b|\bdroughts?\b|\brainfall\b|\bblizzards?\b|\btornado(es)?\b|\bel ni[nñ]o\b|\bla ni[nñ]a\b/i],
+    ['Chemistry', /\bchemi(cal|cals|stry|st|sts)\b|\bmolecul(e|es|ar)\b|\bcatalys(t|ts|is)\b|\bpolymers?\b|\bpharma(ceutical|ceuticals)?\b|\breagents?\b|\bsolvents?\b|\benzymes?\b|\bpfas\b|\bsynthesis\b|\bc&en\b/i],
+    ['AI and tech', /\bartificial intelligence\b|\bopenai\b|\banthropic\b|\bchatgpt\b|\bnvidia\b|\bsemiconductors?\b|\bchips?\b|\bchipmakers?\b|\bsoftware\b|\bsmartphones?\b|\biphone\b|\bgoogle\b|\bmicrosoft\b|\bapple\b|\brobots?\b|\bcyber\w*\b|\bhack(s|ed|er|ers|ing)?\b|\bdata breach(es)?\b|\bquantum\b|\btech\b|\btechnology\b/i, /\bAIs?\b/],
+  ];
+  const SITE_TOPIC = { 'cna': 'Singapore', 'straits times': 'Singapore', 'business times': 'Singapore', 'the verge': 'AI and tech', 'c&en': 'Chemistry' };
+  function guessTopic(h, site) {
+    const text = `${h.title} ${h.summary}`;
+    for (const [topic, ...res] of TOPIC_WORDS) if (res.some((re) => re.test(text))) return topic;
+    return SITE_TOPIC[String(site || '').toLowerCase()] || 'Geopolitics';
+  }
+  // Sort key for a headline time: "20/12/26 0607 hrs" or a bare "0607" (that run's day).
+  function timeKey(time, runDate) {
+    let m = /^(\d\d)\/(\d\d)\/(\d\d)\s+(\d{4})/.exec(time || '');
+    if (m) return `${m[3]}${m[2]}${m[1]}${m[4]}`;
+    m = /^(\d{4})$/.exec(time || '');
+    const r = /^\d\d(\d\d)-(\d\d)-(\d\d)$/.exec(runDate || '');
+    return m && r ? `${r[1]}${r[2]}${r[3]}${m[1]}` : '';
+  }
+  // Every headline of every site under its topic, in Gary's topic order, newest first inside a
+  // topic (no time goes last). Each keeps the site it came from. Empty topics stay, so Gary sees
+  // the topic had nothing today.
+  function newsTopics(v, raw) {
+    const rawSites = raw && Array.isArray(raw.sites) ? raw.sites : [];
+    const groups = NEWS_TOPICS.map((name) => ({ name, items: [] }));
+    let tagged = 0, total = 0;
+    (v.sites || []).forEach((x, i) => {
+      const rs = rawSites[i] && typeof rawSites[i] === 'object' ? rawSites[i] : {};
+      const rh = Array.isArray(rs.headlines) ? rs.headlines : [];
+      x.headlines.forEach((h, j) => {
+        const given = feederTopic(rh[j] && rh[j].topic) || feederTopic(rs.topic);
+        if (given) tagged += 1;
+        total += 1;
+        const topic = given || guessTopic(h, x.name);
+        groups.find((g) => g.name === topic).items.push(Object.assign({}, h, { site: x.name, key: timeKey(h.time, v.runDate), order: total }));
+      });
+    });
+    groups.forEach((g) => g.items.sort((a, b) => (a.key === b.key ? a.order - b.order : !a.key ? 1 : !b.key ? -1 : a.key < b.key ? 1 : -1)));
+    return { groups, tagged, total };
+  }
+
   // A bare name signs in as that person's aichat login, as aichat does: gary -> garyaichat@travelboard.local.
   function loginEmail(name) {
     let e = String(name || '').trim().toLowerCase();
@@ -245,6 +302,7 @@
     bookings, status, live, span, overlaps, waitsOnGary, freeIn, rigView, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
+    NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

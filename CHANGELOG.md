@@ -2,6 +2,13 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.5.0, 20/12/26 1112 hrs
+- News tab groups headlines by topic instead of by site: Singapore, AI and tech, Geopolitics, Chemistry, Weather and hazards, in that order. Each topic is one card with its headline count; headlines run newest first and show which site they came from. A topic with nothing shows "Nothing today."
+- Topic for each headline: the feeder's own topic when news.json gives one; otherwise the app picks one from key words in the title and summary, then the site's usual beat (CNA, Straits Times and Business Times Singapore, The Verge AI and tech, C&EN Chemistry, other world sites Geopolitics). A line under the topics says how many were sorted by the app.
+- Each site's status chip and note moved under a Sources fold below the topics. It opens by itself when a site is not OK.
+- Banner has a Daily Journaling link to that claude.ai project.
+- Tests for the topic rules, the topic cards, the Sources fold and the banner link.
+
 ## v0.4.0, 19/12/26 2236 hrs
 - New News tab: the rig news feeder's morning run (news.json). BREACH WATCH sits on top when it has items, then one card per site in the feeder's order with a status chip (OK green, PARTIAL amber, BOT CHECK, CONSENT WALL, PERMISSION PROMPT, TIMEOUT or ERROR red) and its headlines; titles link to their articles when the link is a plain https address. Shows the run time and how many sites were read, and an Out of date note when the newest run is from before today. The tab count is the number of breach watch items.
 - Database record: supabase/migrations 0005 (board.news, one row per run_date; public.board_news_push_token for the rig and public.board_news for the page, members only), applied 19/12/26.
