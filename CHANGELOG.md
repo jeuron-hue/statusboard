@@ -2,6 +2,10 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.5.1, 21/12/26 1458 hrs
+- The installed app has its own identity, /statusboard/. Before, it shared the site's root address with Market list, so Chrome took the two for one app and swapped the name and icon. Anyone who installed it before this version installs it again once.
+- The static check fails if the app's identity is ever anything else.
+
 ## v0.5.0, 20/12/26 1112 hrs
 - News tab groups headlines by topic instead of by site: Singapore, AI and tech, Geopolitics, Chemistry, Weather and hazards, in that order. Each topic is one card with its headline count; headlines run newest first and show which site they came from. A topic with nothing shows "Nothing today."
 - Topic for each headline: the feeder's own topic when news.json gives one; otherwise the app picks one from key words in the title and summary, then the site's usual beat (CNA, Straits Times and Business Times Singapore, The Verge AI and tech, C&EN Chemistry, other world sites Geopolitics). A line under the topics says how many were sorted by the app.
