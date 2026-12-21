@@ -152,6 +152,9 @@ function pngInfo(f) {
 if (exists('manifest.webmanifest')) {
   const man = JSON.parse(read('manifest.webmanifest'));
   if (man.display !== 'standalone') fail('manifest display is not standalone');
+  // The browser reads a relative id against the site root, not this folder, so "./" would be
+  // jeuron-hue.github.io/ and clash with any other app there that does the same (21/12/26).
+  if (man.id !== '/statusboard/') fail(`manifest id is ${JSON.stringify(man.id)}, must be "/statusboard/" so no other app on this site shares it`);
   if (!man.icons.some((i) => i.purpose === 'maskable')) fail('manifest has no maskable icon');
   man.icons.forEach((i) => {
     if (!exists(i.src)) { fail(`manifest icon ${i.src} missing`); return; }
