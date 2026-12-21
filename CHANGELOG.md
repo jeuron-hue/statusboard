@@ -2,6 +2,9 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.5.2, 21/12/26 1705 hrs
+- New icon so the app stands out on the taskbar and Home screen: a forest green tile with a 2 x 2 board of cards, one amber and three cream. It used to be a navy tile with list lines, which looked like the Claude rig and Market list icons beside it. All sizes are redrawn, maskable included. The app's identity (/statusboard/) is unchanged.
+
 ## v0.5.1, 21/12/26 1458 hrs
 - The installed app has its own identity, /statusboard/. Before, it shared the site's root address with Market list, so Chrome took the two for one app and swapped the name and icon. Anyone who installed it before this version installs it again once.
 - The static check fails if the app's identity is ever anything else.
