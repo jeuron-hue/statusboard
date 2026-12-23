@@ -2,6 +2,10 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.5.3, 23/12/26 2118 hrs
+- The icon files have new names with the colour in them (icons/icon-green-192.png and so on), so apps installed before v0.5.2 can pick up the green icon. Chrome looks for a new icon only when its address in the manifest changes, and v0.5.2 kept the old names. The pictures and the app's identity are unchanged.
+- On a computer: tap Reload when the app offers it, then open the 3-dot menu and accept Review app update.
+
 ## v0.5.2, 21/12/26 1705 hrs
 - New icon so the app stands out on the taskbar and Home screen: a forest green tile with a 2 x 2 board of cards, one amber and three cream. It used to be a navy tile with list lines, which looked like the Claude rig and Market list icons beside it. All sizes are redrawn, maskable included. The app's identity (/statusboard/) is unchanged.
 

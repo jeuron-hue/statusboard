@@ -66,7 +66,7 @@ function changelogProblems(text, appVersion) {
 // ---------- files ----------
 const REQUIRED = [
   'index.html', 'manifest.webmanifest', 'sw.js', 'css/app.css', 'js/app.js', 'js/logic.js',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
+  'icons/icon-green-192.png', 'icons/icon-green-512.png', 'icons/icon-green-maskable-512.png', 'icons/apple-touch-icon-green.png',
   'vendor/supabase-js-2.117.2.umd.js',
   'vendor/fonts/source-sans-3-latin-400-normal.woff2', 'vendor/fonts/source-sans-3-latin-600-normal.woff2',
   'vendor/fonts/jetbrains-mono-latin-400-normal.woff2', 'vendor/fonts/jetbrains-mono-latin-500-normal.woff2',
