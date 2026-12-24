@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.6.0';
+  const APP_VERSION = '0.7.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -93,9 +93,22 @@
     return td;
   }
   function cell(label, ...kids) { const td = el('td'); td.dataset.l = label; add(td, ...kids); return td; }
-  function rigTable(list, clashes, now) {
+  // Last seen alive, for live bookings. The words claim only that the job was open at that time.
+  function aliveCell(a, clock) {
+    const td = cell('Last seen');
+    td.className = 'alive';
+    const chip = (cls, words) => add(td, el('span', 'al a-' + cls, words));
+    const line = (words) => add(td, el('small', null, words));
+    if (a.kind === 'unknown') { chip('unknown', 'Unknown'); line('Sends no signal'); return td; }
+    if (a.kind === 'fresh') { chip('fresh', L.agoText(clock - a.ts)); line(`${L.hstr(a.ts)} hrs${a.queued ? ', in the queue' : ''}`); }
+    else { chip(a.kind, a.kind === 'lost' ? 'No sign of life' : 'Rig not sending'); line(`Last seen ${L.dt(a.ts)}`); }
+    if (a.progress) line(a.progress);
+    return td;
+  }
+  // alive (live table only) gives each booking's aliveOf result; finished jobs have no such column.
+  function rigTable(list, clashes, now, alive) {
     const tbl = el('table', 'stack');
-    const head = add(el('tr'), ...['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Free in', 'Needs you'].map((h) => el('th', null, h)));
+    const head = add(el('tr'), ...['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', ...(alive ? ['Last seen alive'] : []), 'Free in', 'Needs you'].map((h) => el('th', null, h)));
     add(tbl, add(el('thead'), head));
     const body = el('tbody');
     list.forEach((b) => {
@@ -127,6 +140,7 @@
         timeCell('Expected end', b.eta),
         actual,
         st,
+        alive ? aliveCell(alive.of(b), alive.clock) : null,
         cell('Free in', document.createTextNode(L.freeIn(b, now))),
         cell('Needs you', needs));
       add(body, tr);
@@ -137,9 +151,16 @@
     const now = Date.now();
     const lines = rigData && Array.isArray(rigData.lines) ? rigData.lines : [];
     const v = L.rigView(lines, now);
+    // Signals are judged at the moment they were read, by the server's clock, so neither a phone
+    // clock that is off nor a phone that lost its connection makes a live job look dead.
+    const readAt = Number.isFinite(L.t(rigData && rigData.now)) ? L.t(rigData.now) : Number.isFinite(rigAt) ? rigAt : now;
+    const signals = L.aliveSet(rigData, readAt);
+    const alive = { of: (b) => L.aliveOf(b, signals), clock: readAt + (Number.isFinite(rigAt) ? now - rigAt : 0) };
+    const ha = v.holder ? alive.of(v.holder) : null;
+    const seen = !ha ? '' : ha.kind === 'fresh' ? `, seen ${L.agoText(alive.clock - ha.ts)}` : ha.kind === 'lost' ? ', no sign of life' : '';
     const ro = clear($('r-readouts'));
     add(ro,
-      readout('Rig now', v.holder ? v.holder.job : 'Free', v.holder ? L.pname(v.holder.project) : (v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked'), v.holder ? 'r-ok' : ''),
+      readout('Rig now', v.holder ? v.holder.job : 'Free', v.holder ? L.pname(v.holder.project) + seen : (v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked'), !ha ? '' : ha.kind === 'lost' ? 'r-stop' : 'r-ok'),
       readout('Free from', v.freeAt > now + L.MIN ? L.hstr(v.freeAt) + ' hrs' : 'Now', v.freeAt > now + L.MIN ? L.dstr(v.freeAt) : 'No live bookings left', ''),
       readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].job : 'Nothing waiting', v.needs.length ? 'r-need' : ''));
     setCount('count-rig', v.shown.length, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}, ${v.needs.length} waiting on you`, v.needs.length > 0);
@@ -167,11 +188,16 @@
           ? `The rig has not sent the board for ${L.ago(now - last)}. What shows here may be out of date.`
           : 'The rig is not sending the board here yet. This tab fills once the rig writer is set up.'));
       add(note, n);
+    } else if (signals.quiet && v.shown.length) {
+      add(note, add(el('div', 'note'), el('span', 'stamp', 'Note'),
+        el('p', null, `The rig last sent its alive signals ${L.dt(signals.sent)}. The PC may be asleep or offline, or the sender may have stopped, so the board can't tell which jobs are still open.`)));
     }
 
     const tbl = clear($('r-table'));
-    if (v.shown.length) add(tbl, rigTable(v.shown, v.clashes, now));
-    else add(tbl, el('p', 'empty', rigData ? 'No live bookings.' : 'Loading.'));
+    if (v.shown.length) {
+      add(tbl, rigTable(v.shown, v.clashes, now, alive),
+        el('p', 'fresh', 'Last seen alive means the job was open then, not that it is getting anywhere. Unknown means it sends no signal, not that it has stopped.'));
+    } else add(tbl, el('p', 'empty', rigData ? 'No live bookings.' : 'Loading.'));
     const wrap = $('r-done-wrap');
     wrap.hidden = !v.finished.length;
     $('r-done-sum').textContent = `Show finished (${v.finished.length})`;

@@ -15,9 +15,12 @@ First time on the rig:  py rig_push.py --init     (makes the token, prints its f
 Every minute:           pyw rig_push.py           (Task Scheduler; pyw shows no window)
 Check by hand:          py rig_push.py --force --verbose
 
-News: after the booking push, the same run hands over to rig_news.py (kept beside this file),
+Alive signals: after the booking push, the same run hands over to rig_alive.py (kept beside this
+file), which sends the job signals in E:\\rig-board\\alive to the Rig tab.
+
+News: after that, the same run hands over to rig_news.py (kept beside this file),
 which sends E:\\rig-board\\news.json to the News tab when it changes. A missing or broken
-rig_news.py, or any news fault, never stops the booking push.
+rig_alive.py or rig_news.py, or any fault in them, never stops the booking push.
 
 Only the Python standard library is used.
 """
@@ -27,6 +30,7 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import sys
 import urllib.error
 import urllib.request
@@ -118,8 +122,28 @@ def log(home, msg, verbose):
         pass
 
 
+def free_gb(drive):
+    """Free space on a drive in GB (2**30 bytes, as Windows shows it), or None if it cannot be read."""
+    try:
+        return round(shutil.disk_usage(drive).free / 2 ** 30, 1)
+    except OSError:
+        return None
+
+
 def send(token, lines, mtime_iso, timeout=20):
-    body = json.dumps({'p_token': token, 'p_lines': lines, 'p_file_mtime': mtime_iso}).encode('utf-8')
+    """Each push also carries the free GB of D: and E: (Local LLM D219, 18/12/26). Until the database function
+    takes p_free_d_gb and p_free_e_gb it answers 404 to them, and the same push goes again without them."""
+    body = {'p_token': token, 'p_lines': lines, 'p_file_mtime': mtime_iso}
+    try:
+        return post(dict(body, p_free_d_gb=free_gb('D:\\'), p_free_e_gb=free_gb('E:\\')), timeout)
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    return post(body, timeout)
+
+
+def post(fields, timeout):
+    body = json.dumps(fields).encode('utf-8')
     req = urllib.request.Request(
         SUPABASE_URL + '/rest/v1/rpc/board_rig_push_token', data=body, method='POST',
         headers={'apikey': PUBLISHABLE_KEY, 'Content-Type': 'application/json', 'Accept': 'application/json'})
@@ -202,7 +226,13 @@ def main(argv=None):
 
 if __name__ == '__main__':
     rc = main()
-    # News tab (19/12/26): send news.json too. Never lets a news fault touch the booking push.
+    # Alive signals (24/12/26), then the News tab (19/12/26). Neither lets a fault touch the booking push.
+    try:
+        sys.dont_write_bytecode = True
+        import rig_alive
+        rig_alive.run_safely()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         sys.dont_write_bytecode = True
         import rig_news

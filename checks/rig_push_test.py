@@ -1,9 +1,13 @@
-"""Tests for tools/rig_push.py (which lines it picks, how it reads the file) and tools/rig_news.py
-(when it sends news.json). No network: the send is replaced with a fake."""
+"""Tests for tools/rig_push.py (which lines it picks, how it reads the file, the free space it
+adds), tools/rig_news.py (when it sends news.json) and tools/rig_alive.py (which signals it sends
+and when). No network: the send is replaced with a fake."""
 import datetime as dt
 import importlib.util
+import io
 import json
 import os
+import runpy
+import shutil
 import sys
 import tempfile
 import unittest
@@ -16,6 +20,9 @@ spec.loader.exec_module(rp)
 spec2 = importlib.util.spec_from_file_location('rig_news', os.path.join(HERE, '..', 'tools', 'rig_news.py'))
 rn = importlib.util.module_from_spec(spec2)
 spec2.loader.exec_module(rn)
+spec3 = importlib.util.spec_from_file_location('rig_alive', os.path.join(HERE, '..', 'tools', 'rig_alive.py'))
+ra = importlib.util.module_from_spec(spec3)
+spec3.loader.exec_module(ra)
 
 NOW = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.timezone.utc)
 
@@ -62,6 +69,205 @@ class Read(unittest.TestCase):
     def test_needs_a_token(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(rp.main(['--home', d, '--claims', os.path.join(d, 'none.jsonl')]), 2)
+
+
+class FreeSpace(unittest.TestCase):
+    def setUp(self):
+        self.posts, self.codes = [], []
+        real = rp.post
+
+        def fake(fields, timeout):
+            self.posts.append(fields)
+            if self.codes:
+                raise rp.urllib.error.HTTPError('u', self.codes.pop(0), 'x', {}, io.BytesIO(b''))
+            return {'new': 0}
+        rp.post = fake
+        self.addCleanup(setattr, rp, 'post', real)
+
+    def test_push_carries_both_drives(self):
+        rp.send('t', [], 'm')
+        self.assertEqual(set(self.posts[0]), {'p_token', 'p_lines', 'p_file_mtime', 'p_free_d_gb', 'p_free_e_gb'})
+
+    def test_older_database_gets_the_same_push_without_them(self):
+        self.codes = [404]
+        rp.send('t', [], 'm')
+        self.assertEqual(self.posts[1], {'p_token': 't', 'p_lines': [], 'p_file_mtime': 'm'})
+
+    def test_other_refusals_are_not_sent_twice(self):
+        self.codes = [401]
+        with self.assertRaises(rp.urllib.error.HTTPError):
+            rp.send('t', [], 'm')
+        self.assertEqual(len(self.posts), 1)
+
+    def test_free_gb_is_none_for_a_missing_drive(self):
+        self.assertIsNone(rp.free_gb(os.path.join(HERE, 'no-such-drive')))
+        self.assertGreater(rp.free_gb(HERE), 0)
+
+
+class Alive(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        self.dir = os.path.join(self.home, 'alive')
+        os.mkdir(self.dir)
+        with open(os.path.join(self.home, 'rig-token.txt'), 'w', encoding='utf-8') as f:
+            f.write('t' * 43 + '\n')
+        self.sent, self.fail = [], False
+        real_send, real_sleep = ra.send, ra.time.sleep
+
+        def fake(token, jobs, timeout=10):
+            if self.fail:
+                raise ra.urllib.error.URLError('offline')
+            self.sent.append(jobs)
+            return {'jobs': len(jobs)}
+        ra.send = fake
+        ra.time.sleep = lambda s: None
+        self.addCleanup(setattr, ra, 'send', real_send)
+        self.addCleanup(setattr, ra.time, 'sleep', real_sleep)
+
+    def write(self, name, minutes_ago=1, **over):
+        ts = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))) - dt.timedelta(minutes=minutes_ago)
+        d = dict({'project': 'localllm', 'job': name, 'state': 'running', 'ts': ts.isoformat()}, **over)
+        with open(os.path.join(self.dir, f'localllm-{name}.json'), 'w', encoding='utf-8') as f:
+            json.dump(d, f)
+        return d
+
+    def run_once(self, *extra):
+        return ra.run(['--home', self.home, '--alive', self.dir, *extra])
+
+    def age_state(self, minutes):
+        p = os.path.join(self.home, 'alive-push-state.json')
+        s = ra.load_state(p)
+        s['sent_at'] = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes)).isoformat()
+        ra.save_state(p, s)
+
+    def log_lines(self):
+        try:
+            with open(os.path.join(self.home, 'rig-push.log'), encoding='utf-8') as f:
+                return f.read().splitlines()
+        except OSError:
+            return []
+
+    def test_no_folder_sends_and_logs_nothing(self):
+        os.rmdir(self.dir)
+        self.assertEqual(self.run_once(), 1)
+        self.assertEqual((self.sent, self.log_lines()), ([], []))
+
+    def test_sends_on_change_and_only_then(self):
+        a = self.write('a', progress='1 of 4 months')
+        self.run_once()
+        self.run_once()
+        self.assertEqual(self.sent, [[a]])
+        self.write('a', minutes_ago=0)
+        self.run_once()
+        self.assertEqual(len(self.sent), 2)
+
+    def test_steady_send_every_5_minutes_even_when_a_job_died(self):
+        self.write('dead', minutes_ago=60)
+        self.run_once()
+        self.age_state(4)
+        self.run_once()
+        self.assertEqual(len(self.sent), 1)
+        self.age_state(5)
+        self.run_once()
+        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(self.sent[0], self.sent[1])  # same old time: the page sees it age
+        self.age_state(-30)  # the clock was set back
+        self.run_once()
+        self.assertEqual(len(self.sent), 3)
+
+    def test_removed_file_clears(self):
+        self.write('a')
+        self.run_once()
+        os.remove(os.path.join(self.dir, 'localllm-a.json'))
+        self.run_once()
+        self.assertEqual(self.sent[-1], [])
+
+    def test_half_written_file_keeps_its_last_signal(self):
+        a = self.write('a', minutes_ago=6)
+        self.run_once()
+        with open(os.path.join(self.dir, 'localllm-a.json'), 'w', encoding='utf-8') as f:
+            f.write('{"project": "loc')
+        self.assertEqual(self.run_once('--force'), 0)
+        self.assertEqual(self.sent[-1], [a])
+
+    def test_only_agreed_fields_and_sane_values(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        ok = {'project': 'p', 'job': 'j', 'state': 'waiting', 'ts': now.isoformat()}
+        self.assertEqual(ra.clean(dict(ok, note='x', progress=' 1 of\n4 \u0007months '), now), dict(ok, progress='1 of 4 months'))
+        self.assertEqual(len(ra.clean(dict(ok, progress='y' * 90), now)['progress']), 60)
+        for bad in ({'state': 'done'}, {'ts': '2026-12-24T17:00:00'}, {'ts': None}, {'job': ''}, {'project': 7},
+                    {'ts': (now + dt.timedelta(hours=1)).isoformat()}):
+            self.assertIsNone(ra.clean(dict(ok, **bad), now), bad)
+        self.assertIsNone(ra.clean([ok], now))
+
+    def test_other_files_are_ignored_and_a_bom_is_fine(self):
+        a = self.write('a')
+        with open(os.path.join(self.dir, 'localllm-b.json.tmp'), 'w', encoding='utf-8') as f:
+            f.write('{')
+        with open(os.path.join(self.dir, 'localllm-a.json'), 'w', encoding='utf-8-sig') as f:
+            json.dump(a, f)
+        self.run_once()
+        self.assertEqual(self.sent, [[a]])
+
+    def test_at_most_50_jobs_newest_first(self):
+        for i in range(60):
+            self.write(f'j{i}', minutes_ago=i)
+        self.run_once()
+        self.assertEqual([s['job'] for s in self.sent[0]], [f'j{i}' for i in range(50)])
+
+    def test_failed_send_is_tried_again_and_logged_once(self):
+        self.write('a')
+        self.fail = True
+        self.assertEqual(self.run_once(), 5)
+        self.assertEqual(self.run_once(), 5)
+        self.assertEqual(len(self.log_lines()), 1)
+        self.fail = False
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(len(self.log_lines()), 2)
+        self.write('a', minutes_ago=0)
+        self.run_once()
+        self.assertEqual(len(self.log_lines()), 2)  # a routine refresh is not news
+
+    def test_run_safely_never_raises(self):
+        real = ra.run
+        ra.run = lambda argv=None: 1 / 0
+        try:
+            self.assertEqual(ra.run_safely(), 9)
+        finally:
+            ra.run = real
+
+
+class EndOfPush(unittest.TestCase):
+    """Runs rig_push.py as the rig does, with stand-in rig_alive.py and rig_news.py beside it."""
+
+    def push(self, alive_src):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copy(os.path.join(HERE, '..', 'tools', 'rig_push.py'), d)
+            if alive_src is not None:
+                with open(os.path.join(d, 'rig_alive.py'), 'w', encoding='utf-8') as f:
+                    f.write(alive_src)
+            with open(os.path.join(d, 'rig_news.py'), 'w', encoding='utf-8') as f:
+                f.write('def run_safely():\n    open(' + repr(os.path.join(d, 'news-ran')) + ', "w").close()\n')
+            argv, path = sys.argv, list(sys.path)
+            for m in ('rig_alive', 'rig_news'):
+                sys.modules.pop(m, None)
+            sys.argv = ['rig_push.py', '--home', d, '--claims', os.path.join(d, 'none.jsonl')]
+            sys.path.insert(0, d)
+            try:
+                with self.assertRaises(SystemExit) as e:
+                    runpy.run_path(os.path.join(d, 'rig_push.py'), run_name='__main__')
+            finally:
+                sys.argv, sys.path[:] = argv, path
+                for m in ('rig_alive', 'rig_news'):
+                    sys.modules.pop(m, None)
+            return e.exception.code, os.path.exists(os.path.join(d, 'news-ran'))
+
+    def test_alive_missing_or_broken_changes_nothing_else(self):
+        for src in (None, 'def run_safely():\n    raise RuntimeError("x")\n', 'this is not python', 'def run_safely():\n    return 0\n'):
+            self.assertEqual(self.push(src), (2, True), src)  # 2 = no token here, the push's own answer
 
 
 NEWS = {'run_date': '2026-12-20', 'run_date_display': '20/12/26', 'start_sgt': '0707', 'end_sgt': '0721',

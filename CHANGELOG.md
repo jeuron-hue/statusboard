@@ -2,6 +2,16 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.7.0, 24/12/26 1724 hrs
+- Rig tab has a new Last seen alive column for live bookings, so a job that runs without a window can no longer crash unnoticed. It shows how long ago the job was last seen, with its progress when it gives one, such as "1 of 4 months". Queued jobs show it too, marked "in the queue".
+- A job not seen for over 12 minutes shows "No sign of life" with the time it was last seen. A job that sends no signal shows "Unknown", because some jobs run without one. When the rig itself stops sending, jobs show "Rig not sending" and a note says so, and no job is called dead for it.
+- The Rig now card says when the job on the rig was last seen, and turns red when there is no sign of life.
+- Until the rig sends its first signals, every live booking shows "Unknown".
+- The rig table stacks into labelled rows on any screen narrower than 1080 px (was 900 px), as eleven columns do not fit there.
+- Database record: supabase/migrations 0006 (board.rig_alive and board.rig_writer.alive_at; public.board_rig_alive_push_token for the rig; public.board_rig returns both), applied 24/12/26.
+- Rig: new tools/rig_alive.py sends the job signals when they change and every 5 minutes anyway. rig_push.py calls it at the end of each run; a fault in it never stops the booking push. The repo's rig_push.py also gains the D: and E: free space code the rig's copy has had since 18/12/26.
+- Tests for the signal states on the page, the alive sender and the free space push.
+
 ## v0.6.0, 24/12/26 1704 hrs
 - Rig tab has a new Actual end column beside Expected end, in the live table and under Show finished. A finished job shows both, so it is easy to see how far off the booking was. A live job says "Not yet". A cancelled job shows when it was cancelled, marked cancelled.
 - Expected end now stays as booked after a job finishes. Before, it was replaced by the time the job ended. A cancelled job's Start also stays as planned; it used to turn into the time of the cancel.
