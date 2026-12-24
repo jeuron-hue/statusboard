@@ -137,10 +137,10 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
   assert.equal(d.getElementById('panel-progress').hidden, true);
   const trs = [...d.querySelectorAll('#r-table tbody tr')];
   assert.equal(trs.length, 2);
-  assert.match(text(trs[0]), /World Sim gate-rerun gpu, 8080 .*Running Overlaps chest-b02 3 h No/);
+  assert.match(text(trs[0]), /World Sim gate-rerun gpu, 8080 .*Running Overlaps chest-b02 Unknown Sends no signal 3 h No/);
   assert.match(text(trs[1]), /Local LLM chest-b02 .*Booked .*Approve/);
   assert.ok(trs[1].querySelector('.warn')); // overlaps gate-rerun on gpu
-  assert.equal(trs[0].querySelectorAll('td').length, 10);
+  assert.equal(trs[0].querySelectorAll('td').length, 11);
   assert.equal(trs[0].querySelector('td').dataset.l, 'Project');
   assert.equal(text(d.getElementById('r-done-sum')), 'Show finished (1)');
   assert.match(text(d.getElementById('r-note')), /not sending the board here yet/);
@@ -153,7 +153,7 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
   assert.match(text(d.getElementById('r-disks')), /^D: free not read Not sent yet E: free not read Not sent yet$/);
   // headings in the order the rig page uses
   assert.deepEqual([...d.querySelectorAll('#r-table th')].map(text),
-    ['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Free in', 'Needs you']);
+    ['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Last seen alive', 'Free in', 'Needs you']);
   // a live job shows its expected end and has no actual end yet
   const col = (tr, l) => [...tr.querySelectorAll('td')].find((td) => td.dataset.l === l);
   trs.forEach((tr) => {
@@ -161,6 +161,77 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
     assert.equal(text(col(tr, 'Actual end')), 'Not yet');
   });
 }));
+
+test('Rig tab: last seen alive in each state', () => {
+  const now = Date.now();
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const data = sampleData(now);
+  const job = (name, started) => [
+    { project: 'localllm', job: name, event: 'claim', ts: m(-300), planned_start: m(started ? -240 : 60), eta_end: m(120), holds: ['gpu'] },
+    ...(started ? [{ project: 'localllm', job: name, event: 'start', ts: m(-240) }] : [])];
+  const sig = (name, min, state, progress) => ({ project: 'localllm', job: name, state, ts: m(min), ...(progress ? { progress } : {}) });
+  data.rig = { now: m(0), last_received: null, writer: { pushed_at: m(-9), alive_at: m(-1) },
+    lines: [...job('pilot', true), ...job('crashed', true), ...job('by-hand', true), ...job('next-up', false),
+      { project: 'localllm', job: 'over', event: 'claim', ts: m(-300) }, { project: 'localllm', job: 'over', event: 'end', ts: m(-200) }],
+    alive: [sig('pilot', -3, 'running', '1 of 4 <b>months</b>'), sig('crashed', -32, 'running', '2 of 4 months'), sig('next-up', -4, 'waiting'), sig('over', -2, 'running')] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const seen = () => Object.fromEntries([...d.querySelectorAll('#r-table tbody tr')].map((tr) => [text(tr.querySelector('.job')), text(tr.querySelector('td.alive'))]));
+    let s = seen();
+    assert.match(s.pilot, /^3 min ago \d{4} hrs 1 of 4 <b>months<\/b>$/); // progress is text, never markup
+    assert.match(s.crashed, /^No sign of life Last seen \d\d\/\d\d\/\d\d \d{4} hrs 2 of 4 months$/);
+    assert.equal(s['by-hand'], 'Unknown Sends no signal');
+    assert.match(s['next-up'], /^4 min ago \d{4} hrs, in the queue$/);
+    assert.equal(d.querySelector('#r-table td.alive').dataset.l, 'Last seen');
+    assert.match(text(d.getElementById('r-table')), /not that it is getting anywhere/);
+    assert.equal(text(d.getElementById('r-note')), '');
+    // the card on top says it too
+    assert.match(text(d.getElementById('r-readouts')), /^Rig now pilot Local LLM, seen 3 min ago /);
+    // finished jobs have no such column, whatever signal was left behind
+    assert.equal(d.querySelectorAll('#r-done td').length, 10);
+    assert.equal(d.querySelector('#r-done td.alive'), null);
+
+    // the runner removed pilot's file, and the job on the rig now is the crashed one
+    data.rig.lines = [...job('crashed', true), ...job('pilot', true)];
+    data.rig.alive = [sig('crashed', -32, 'running')];
+    d.querySelector('#r-fresh button').click();
+    await settle();
+    assert.equal(seen().pilot, 'Unknown Sends no signal');
+    const card = d.querySelector('#r-readouts .readout');
+    assert.equal(text(card), 'Rig now crashed Local LLM, no sign of life');
+    assert.ok(card.classList.contains('r-stop'));
+
+    // the rig itself stopped sending 40 minutes ago: say that, and call no live job dead
+    data.rig.writer = { pushed_at: m(-45), alive_at: m(-40) };
+    data.rig.alive = [sig('crashed', -80, 'running'), sig('pilot', -43, 'running')];
+    d.querySelector('#r-fresh button').click();
+    await settle();
+    s = seen();
+    assert.match(s.pilot, /^Rig not sending Last seen /);
+    assert.match(s.crashed, /^No sign of life /);
+    assert.match(text(d.getElementById('r-note')), /last sent its alive signals .* can't tell which jobs are still open/);
+
+    // over 2 hours: the older note covers it, so only one note shows
+    data.rig.writer = { pushed_at: m(-200), alive_at: m(-200) };
+    d.querySelector('#r-fresh button').click();
+    await settle();
+    assert.equal(d.querySelectorAll('#r-note .note').length, 1);
+    assert.match(text(d.getElementById('r-note')), /has not sent the board for 3 h/);
+  });
+});
+
+test('Rig tab: a phone clock that is an hour fast calls no live job dead', () => {
+  const now = Date.now() - H; // the server's clock, as the phone sees it
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const data = sampleData(now);
+  data.rig = { now: m(0), writer: { pushed_at: m(-5), alive_at: m(-1) }, lines: [
+    { project: 'localllm', job: 'pilot', event: 'start', ts: m(-30), eta_end: m(300), holds: ['gpu'] }],
+    alive: [{ project: 'localllm', job: 'pilot', state: 'running', ts: m(-3) }] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    assert.match(text(d.querySelector('td.alive')), /^3 min ago /);
+  });
+});
 
 test('Rig tab: finished and cancelled jobs show expected and actual end side by side', () => {
   const data = sampleData(Date.now());

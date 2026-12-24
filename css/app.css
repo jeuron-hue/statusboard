@@ -127,8 +127,15 @@ td.t small{display:block;color:var(--ink-muted);font-size:11px}
 .needs.ask b{color:var(--need)}
 .needs small{display:block;color:var(--ink-muted);font-size:12px}
 .muted{color:var(--ink-muted)}
-/* ten columns need about 750 px, so the table stacks into labelled rows below the wide layout */
-@media(max-width:899px){
+/* last seen alive: seen in the ok colour, no sign of life in the fail colour, rig not sending in the watch colour */
+.al{display:inline-block;font-weight:600;white-space:nowrap}
+.al.a-fresh{color:var(--ok)}
+.al.a-lost{background:var(--fail);color:var(--on-state);font-size:12px;line-height:18px;padding:1px 8px;border-radius:4px}
+.al.a-quiet{color:var(--watch)}
+.al.a-unknown{color:var(--ink-muted)}
+td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px;overflow-wrap:anywhere}
+/* eleven columns need about 1000 px, so the table stacks into labelled rows on anything narrower */
+@media(max-width:1079px){
   table.stack{border:0;background:transparent}
   .stack thead{display:none}
   .stack tr{display:grid;padding:8px 10px;margin-bottom:8px;background:var(--paper-raised);border:1px solid var(--line);border-radius:4px}

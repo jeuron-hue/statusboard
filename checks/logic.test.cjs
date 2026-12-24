@@ -160,6 +160,35 @@ test('free space marks: 100 GB or less warns, 40 GB or less stops, null is not r
   assert.equal(L.diskText(null), 'not read');
 });
 
+test('last seen alive: fresh, lost, rig not sending, unknown', () => {
+  const m = (min) => new Date(NOW + min * L.MIN).toISOString();
+  const v = L.rigView(RIG, NOW);
+  const running = v.list.find((b) => b.job === 'gate-rerun'), booked = v.list.find((b) => b.job === 'chest-b02');
+  const sig = (min, over) => ({ project: 'worldsim', job: 'gate-rerun', state: 'running', ts: m(min), ...over });
+  const of = (b, alive, sent) => L.aliveOf(b, L.aliveSet({ alive, writer: { alive_at: sent === undefined ? m(-1) : sent } }, NOW));
+  assert.deepEqual(of(running, [sig(-3, { progress: '1 of 4 months' })]), { kind: 'fresh', ts: NOW - 3 * L.MIN, progress: '1 of 4 months', queued: false });
+  assert.equal(of(running, [sig(-12)]).kind, 'fresh'); // 12 minutes is still alive, over 12 is not
+  assert.equal(of(running, [sig(-13)]).kind, 'lost');
+  // no signal, or the rig has never sent any: unknown, never dead
+  assert.equal(of(running, []).kind, 'unknown');
+  assert.equal(of(running, [sig(-3)], null).kind, 'unknown');
+  assert.equal(L.aliveOf(running, L.aliveSet(null, NOW)).kind, 'unknown');
+  assert.equal(L.aliveOf(running, L.aliveSet({ alive: [null, 5, { ts: 'soon' }], writer: null }, NOW)).kind, 'unknown');
+  // the rig stopped sending 40 minutes ago: a job alive then can't be called dead now
+  assert.equal(of(running, [sig(-42)], m(-40)).kind, 'quiet');
+  // but one that was already 20 minutes silent at that time had gone
+  assert.equal(of(running, [sig(-60)], m(-40)).kind, 'lost');
+  // a signal left behind by an earlier job of the same name does not count
+  assert.equal(of(running, [sig(-7 * 60)]).kind, 'unknown');
+  // queued jobs sign too
+  const q = { project: 'localllm', job: 'chest-b02', state: 'waiting', ts: m(-2) };
+  assert.equal(of(booked, [q]).queued, true);
+  assert.equal(of(running, [sig(-2, { state: 'waiting' })]).queued, false);
+  assert.equal(of(running, [sig(-2, { progress: 'x'.repeat(90) })]).progress.length, 60);
+  assert.equal(L.agoText(20e3), 'just now');
+  assert.equal(L.agoText(5 * L.MIN), '5 min ago');
+});
+
 test('news: newest run, stale before today in Singapore, cleaned strings and links', () => {
   // NOW is 15/12/26 2000 hrs Singapore
   const res = { latest: { run_date: '2026-12-15', received_at: iso(-12), data: {

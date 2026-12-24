@@ -9,6 +9,10 @@
 // live bookings sorted by start; finished ones hidden behind Show finished. The rig's end and
 // cancel lines repeat their own time as planned_start and eta_end, so a booking keeps its planned
 // start and expected end from its claim and start lines, and its actual end from the line's ts.
+// Alive rules (24/12/26): the rig's job runner signs each job, queued ones too, every 5 minutes.
+// Over 12 minutes old means no sign of life; no signal at all means unknown, never dead, because
+// some jobs run without the runner; and when the rig itself has stopped sending, no job is
+// called dead for it. A signal shows the job is open, not that it is getting anywhere.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -19,6 +23,7 @@
   const PROGRESS_STALE = 2 * DAY;
   const RIG_STALE_AFTER = HOUR;
   const WRITER_QUIET = 2 * HOUR;
+  const ALIVE_LOST = 12 * MIN;
 
   const STATE = { needs_you: ['Needs you', 0], blocked: ['Blocked', 1], on_track: ['On track', 2], idle: ['Idle', 3] };
   const PROJECTS = { localllm: ['Local LLM', 0], worldsim: ['World Sim', 1] };
@@ -169,6 +174,30 @@
     const needs = shown.filter(waitsOnGary);
     return { list, shown, finished, clashes, holder, freeAt, needs };
   }
+  // Alive signals as board_rig returns them: one per job, plus when the rig last sent the set
+  // (alive_at, null until its first send). at is the moment they were read, by the server's clock.
+  function aliveSet(data, at) {
+    const sent = t(data && data.writer && data.writer.alive_at);
+    const jobs = new Map();
+    (data && Array.isArray(data.alive) ? data.alive : []).forEach((s) => {
+      const ts = s && typeof s === 'object' ? t(s.ts) : NaN;
+      if (!Number.isFinite(ts)) return;
+      jobs.set(`${s.project}|${s.job}`, { ts, waiting: s.state === 'waiting', progress: typeof s.progress === 'string' ? s.progress.trim().slice(0, 60) : '' });
+    });
+    return { jobs, sent, at, quiet: Number.isFinite(sent) && at - sent > ALIVE_LOST };
+  }
+  // What to say about one live booking:
+  //   fresh    seen within 12 minutes
+  //   lost     no sign of life: the rig was still sending, but this job's signal had gone old
+  //   quiet    the rig stopped sending while this job still looked alive, so nobody can tell
+  //   unknown  no signal, or one left behind by an earlier job of the same name
+  function aliveOf(b, set) {
+    const s = set.jobs.get(`${b.project}|${b.job}`);
+    if (!s || !Number.isFinite(set.sent) || s.ts < b.claimTs - MIN) return { kind: 'unknown' };
+    const old = (set.quiet ? set.sent : set.at) - s.ts > ALIVE_LOST;
+    return { kind: old ? 'lost' : set.quiet ? 'quiet' : 'fresh', ts: s.ts, progress: s.progress, queued: s.waiting && b.status === 'booked' };
+  }
+  const agoText = (ms) => (ms < MIN ? 'just now' : `${ago(ms)} ago`);
   // Free space on the rig's D: and E: drives (note B, agreed 16/12/26): the rig sends GB with one
   // decimal; 100 GB or less is the warn mark, 40 GB or less the stop mark. Null means the rig
   // could not read that drive, or has not sent figures yet: shown as "not read".
@@ -301,10 +330,10 @@
   }
 
   const api = {
-    HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, STATE, PROJECTS, STATUS_WORD,
+    HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
-    bookings, status, live, actualEnd, span, overlaps, waitsOnGary, freeIn, rigView, pname, pidx,
+    bookings, status, live, actualEnd, span, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, agoText, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
