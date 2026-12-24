@@ -22,6 +22,10 @@
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
 // grouped by Gary's news topics (20/12/26), see newsTopics.
+// Relay rules (24/12/26): the relay's own tables say who may message whom, each connection both
+// ways. Unread belongs to the receiver, since that is the chat Gary tells to "check relay". The
+// relay clears old messages, so no message found means none kept, never "not used". A message
+// that waits between two names with no connection any more still shows.
 (function (root) {
   'use strict';
   const HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR;
@@ -358,6 +362,81 @@
     return { groups, tagged, total };
   }
 
+  // ---------- Relay ----------
+  const SIDES = { chat: ['Chat', 'Chat projects', 0], duet: ['Duet', 'Duet channels', 1], code: ['Code', 'Code projects', 2] };
+  const sideOf = (s) => (Object.hasOwn(SIDES, s) ? SIDES[s] : ['Other', 'Other', 3]);
+  // board_relay as the page shows it:
+  //   groups  every name under its side, A to Z, with one link per name it can message. here is
+  //           how many messages wait in this name's chat from the other, there is the reverse.
+  //   inbox   the chats with something to read, longest wait first, and who it came from.
+  function relayView(res) {
+    const list = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object');
+    const names = new Map();
+    const get = (raw, side) => {
+      const name = str(raw, 80);
+      if (!name) return null;
+      if (!names.has(name)) names.set(name, { name, side: '', links: new Map() });
+      const m = names.get(name);
+      if (side) m.side = str(side, 20);
+      return m;
+    };
+    const link = (a, b) => {
+      if (!a.links.has(b.name)) a.links.set(b.name, { to: b, paired: false, last: NaN, here: 0, there: 0 });
+      return a.links.get(b.name);
+    };
+    list(res && res.members).forEach((m) => get(m.name, m.side));
+    let connections = 0;
+    list(res && res.pairs).forEach((p) => {
+      const a = get(p.a), b = get(p.b);
+      if (!a || !b || a === b) return;
+      if (!link(a, b).paired) connections += 1;
+      link(a, b).paired = link(b, a).paired = true;
+    });
+    const inbox = new Map();
+    let last = null, waiting = 0;
+    list(res && res.flow).forEach((f) => {
+      const from = get(f.from), to = get(f.to), at = t(f.last), oldest = t(f.oldest);
+      if (!from || !to || from === to) return;
+      const n = Number.isInteger(f.waiting) && f.waiting > 0 ? f.waiting : 0;
+      if (Number.isFinite(at) && (!last || at > last.at)) last = { at, from: from.name, to: to.name };
+      if (!n && !from.links.has(to.name)) return; // read, and no connection now: nothing to show
+      const there = link(from, to), here = link(to, from);
+      if (Number.isFinite(at)) there.last = here.last = Number.isFinite(here.last) ? Math.max(here.last, at) : at;
+      if (!n) return;
+      there.there = here.here = n;
+      waiting += n;
+      if (!inbox.has(to.name)) inbox.set(to.name, { name: to.name, side: to.side, total: 0, oldest: NaN, from: [] });
+      const box = inbox.get(to.name);
+      box.total += n;
+      if (Number.isFinite(oldest)) box.oldest = Number.isFinite(box.oldest) ? Math.min(box.oldest, oldest) : oldest;
+      box.from.push({ name: from.name, n, oldest, paired: here.paired });
+    });
+    const az = (a, b) => a.localeCompare(b, 'en');
+    const wait = (v) => (Number.isFinite(v) ? v : Infinity);
+    const byWait = (a, b) => (wait(a.oldest) < wait(b.oldest) ? -1 : wait(a.oldest) > wait(b.oldest) ? 1 : az(a.name, b.name));
+    const people = [...names.values()].sort((a, b) => az(a.name, b.name)).map((m) => {
+      const links = [...m.links.values()].sort((a, b) => Number(b.paired) - Number(a.paired) || az(a.to.name, b.to.name))
+        .map((l) => ({ name: l.to.name, side: l.to.side, paired: l.paired, last: l.last, here: l.here, there: l.there }));
+      return { name: m.name, side: m.side, links, connections: links.filter((l) => l.paired).length };
+    });
+    const groups = [];
+    people.forEach((m) => {
+      const [, title, rank] = sideOf(m.side);
+      let g = groups.find((x) => x.title === title);
+      if (!g) groups.push(g = { title, rank, members: [] });
+      g.members.push(m);
+    });
+    groups.sort((a, b) => a.rank - b.rank);
+    const boxes = [...inbox.values()].sort(byWait);
+    boxes.forEach((b) => b.from.sort(byWait));
+    return { groups, inbox: boxes, waiting, connections, names: people.length, alone: people.filter((m) => !m.connections).length, last };
+  }
+  // The find box: names that hold every word typed, in any order and any case.
+  function relayFind(groups, q) {
+    const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    return groups.map((g) => ({ ...g, members: g.members.filter((m) => words.every((w) => m.name.toLowerCase().includes(w))) })).filter((g) => g.members.length);
+  }
+
   // A bare name signs in as that person's aichat login, as aichat does: gary -> garyaichat@travelboard.local.
   function loginEmail(name) {
     let e = String(name || '').trim().toLowerCase();
@@ -374,6 +453,7 @@
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
+    sideOf, relayView, relayFind,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
