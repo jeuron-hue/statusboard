@@ -50,7 +50,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--o
 button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visible,[role=tab]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* tabs */
-.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 0;background:var(--paper)}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px 0;background:var(--paper)}
 .tabs [role=tab]{width:100%;gap:8px;padding:0 8px}
 .tabs [role=tab][aria-selected=true]{border:2px solid var(--accent);color:var(--accent);background:var(--accent-soft)}
 .count{font:500 12px/18px var(--font-mono);padding:0 7px;border-radius:4px;background:var(--need);color:var(--on-state)}
@@ -187,6 +187,25 @@ a.hl{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .sources .site{margin-top:8px;padding:8px 12px}
 .sources .site .detail{margin:4px 0 0}
 
+/* relay: the chats with something to read on top, then one card per name with everyone it can
+   message; three columns (chat, Duet, Code) on wide screens */
+.y-h{font-size:17px;line-height:22px;margin-top:20px}
+.y-find{display:block;font-weight:600;margin-top:12px}
+#y-find{display:block;width:100%;max-width:420px;min-height:44px;margin-top:4px;padding:0 10px;font:16px var(--font-sans);color:var(--ink);background:var(--paper-raised);border:1px solid var(--line-strong);border-radius:4px}
+.side .ses-h{margin-bottom:8px}
+.peer{background:var(--paper-raised);border:1px solid var(--line);border-radius:4px;padding:10px 12px;margin-bottom:8px}
+.peer.alone{background:transparent;border:1px dashed var(--line-strong)}
+.peer h4.name{margin:0;font-size:15px;line-height:20px;overflow-wrap:anywhere}
+.peer .tcount{flex:none}
+.peers{list-style:none;margin:6px 0 0;padding:0}
+.peers li{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:0 8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0}
+.peers li:last-child{padding-bottom:0}
+.peers .ptag{justify-self:start;font-size:11px;line-height:16px;padding:0 5px}
+.pn{overflow-wrap:anywhere;line-height:20px}
+.when{font:12px/18px var(--font-mono);color:var(--ink-muted);white-space:nowrap}
+.wait{grid-column:2/-1;font-size:13px;line-height:18px;font-weight:600;color:var(--need);overflow-wrap:anywhere}
+.wait.gone{color:var(--watch)}
+
 /* sign-in */
 .signin{background:var(--paper-raised);border:1px solid var(--line);border-radius:6px;padding:16px;margin-top:16px}
 .signin label{display:block;font-weight:600;margin-top:12px}
@@ -197,14 +216,21 @@ a.hl{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .update button{background:var(--paper-raised);color:var(--ink)}
 footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--ink-muted);text-align:center}
 @media(max-width:420px){.readout b{font-size:19px}}
+/* four tabs on a phone: each as wide as its own words and count need, not a quarter each */
+@media(max-width:599px){
+  .tabs{display:flex;gap:6px}
+  .tabs [role=tab]{flex:1 1 auto;width:auto;font-size:14px;gap:4px;padding:0 4px;white-space:nowrap}
+  .count{padding:0 5px}
+}
 /* wide screens (desktop, tablet across): use the width. Cards sit in 2 columns, 3 on very wide
    screens; each card in a row grows to the tallest, with its button at the bottom. Phones keep
    the single column above. */
 @media(min-width:900px){
   main{max-width:1320px;padding:16px 24px 40px}
-  .tabs{grid-template-columns:repeat(3,minmax(0,280px))}
+  .tabs{grid-template-columns:repeat(4,minmax(0,240px))}
   .readouts{grid-template-columns:repeat(3,minmax(0,320px))}
   .readouts.disks{grid-template-columns:repeat(2,minmax(0,320px))}
   .list{grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px}
+  .sides{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px;align-items:start}
 }
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}

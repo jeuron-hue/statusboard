@@ -1,8 +1,8 @@
 {
   "name": "statusboard",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
-  "description": "Gary's phone status board: project progress, the shared rig bookings and the rig news.",
+  "description": "Gary's phone status board: project progress, the shared rig bookings, the rig news and who can message whom on the relay.",
   "scripts": {
     "test": "node checks/static.cjs && node --test checks/logic.test.cjs checks/ui.test.cjs && python3 -I checks/rig_push_test.py",
     "check": "node checks/static.cjs",

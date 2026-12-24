@@ -2,6 +2,15 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.9.0, 24/12/26 1925 hrs
+- New Relay tab: every chat project, Duet channel and Code project on the relay, each with everyone it can message and how long ago that connection was last used. A Find box narrows it to one name. Names with no connection are listed too, in a dashed box.
+- The chats with messages waiting come first, under Say "check relay" in, with how many wait, who sent them and since when. The tab carries the same count, and none when nothing waits.
+- "None kept" means the relay holds no message to date the connection by, since it clears old ones. It does not mean the connection was never used.
+- It is read live from the relay itself, so a connection added or removed there shows without a new version. The page never gets message text or topics, and marks nothing as read.
+- On a phone each tab is now as wide as its own words need, so four fit side by side.
+- Database record: supabase/migrations 0008 (public.board_relay, read only, members only), applied 24/12/26.
+- Tests for the Relay tab and for a relay read that fails. CLAUDE.md now says which Duet channel maintains the app.
+
 ## v0.8.0, 24/12/26 1759 hrs
 - Rig tab has a new Claude sessions list below the bookings, for sessions claude-rig starts by itself with no window. Each card shows the session, its step, its state, when it started and when it was last seen. It also shows how far it is, which job it waits for and what to open next, when the session gives them.
 - An ended session says Finished or Failed with the time it ended, under an Ended heading below the open ones. It stays until the rig removes it.

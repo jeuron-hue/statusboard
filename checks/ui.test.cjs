@@ -1,5 +1,5 @@
 // Page test: loads index.html in jsdom with a fake Supabase client, signs in, and checks
-// what each tab shows. No network: the fake answers the four board_* reads.
+// what each tab shows. No network: the fake answers the five board_* reads.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -56,6 +56,7 @@ function fakeSupabase(opts) {
       if (name === 'board_progress') return { data: opts.data.progress, error: null };
       if (name === 'board_rig') return { data: opts.data.rig, error: null };
       if (name === 'board_news') return { data: opts.data.news || { latest: null }, error: null };
+      if (name === 'board_relay') return opts.relayError ? { data: null, error: opts.relayError } : { data: opts.data.relay || { members: [], pairs: [], flow: [] }, error: null };
       return { data: null, error: { message: 'unknown' } };
     },
   };
@@ -436,6 +437,92 @@ test('News tab: flagged out of date when the newest run is before today', () => 
     assert.equal(d.getElementById('n-breach').children.length, 0);
     assert.ok(d.getElementById('count-news').classList.contains('zero'));
   });
+});
+
+function sampleRelay(now) {
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  return { now: m(0),
+    members: [['Local LLM', 'chat'], ['World Sim (Chat)', 'chat'], ['Setup chat', 'chat'], ['Duet main', 'duet'], ['Duet claude-setup', 'duet'], ['World Sim (Code)', 'code'], ['Odd <b>one</b>', 'robot']]
+      .map(([name, side]) => ({ name, side })),
+    pairs: [{ a: 'World Sim (Chat)', b: 'Local LLM' }, { a: 'World Sim (Chat)', b: 'World Sim (Code)' }, { a: 'Local LLM', b: 'Duet main' }],
+    flow: [
+      { from: 'World Sim (Chat)', to: 'World Sim (Code)', last: m(-30), waiting: 2, oldest: m(-90) },
+      { from: 'World Sim (Code)', to: 'World Sim (Chat)', last: m(-120), waiting: 0, oldest: null },
+      { from: 'Local LLM', to: 'World Sim (Chat)', last: m(-180), waiting: 0, oldest: null },
+      { from: 'Setup chat', to: 'Duet main', last: m(-4000), waiting: 1, oldest: m(-4000) }, // no connection now, still waits
+      { from: 'Local LLM', to: 'Setup chat', last: m(-5000), waiting: 0, oldest: null }, // read, no connection now
+    ] };
+}
+
+test('Relay tab: what waits, then every name with who it can message', () => {
+  const now = Date.now();
+  const data = sampleData(now);
+  data.relay = sampleRelay(now);
+  return page({ signedIn: true, data }, async ({ d, w, calls }) => {
+    assert.ok(calls.rpc.includes('board_relay'));
+    const c = d.getElementById('count-relay');
+    assert.equal(c.hidden, false);
+    assert.equal(text(c), '3');
+    d.getElementById('tab-relay').click();
+    assert.equal(d.getElementById('panel-relay').hidden, false);
+    assert.equal(d.getElementById('panel-news').hidden, true);
+    assert.equal(text(d.getElementById('y-readouts')),
+      'To read 3 In 2 chats Connections 3 7 names, 3 with none Last message 30 min ago World Sim (Chat) to World Sim (Code)');
+    // the longest wait first, under the name that has to read it
+    const T = '\\d\\d/\\d\\d/\\d\\d \\d{4} hrs';
+    const box = [...d.querySelectorAll('#y-inbox .row')].map(text);
+    assert.equal(text(d.querySelector('#y-inbox h2')), 'Say "check relay" in');
+    assert.match(box[0], new RegExp(`^Duet main 1 to read 1 from Setup chat, sent ${T} These two have no connection any more\\.$`));
+    assert.match(box[1], new RegExp(`^World Sim \\(Code\\) 2 to read 2 from World Sim \\(Chat\\), oldest sent ${T}$`));
+    // every name, under its side
+    const cards = () => Object.fromEntries([...d.querySelectorAll('#y-map .peer')].map((x) => [text(x.querySelector('.name')), text(x)]));
+    assert.deepEqual([...d.querySelectorAll('#y-map h3')].map(text), ['Chat projects (3)', 'Duet channels (2)', 'Code projects (1)', 'Other (1)']);
+    const all = cards();
+    assert.equal(all['Local LLM'], 'Local LLM 2 Duet Duet main none kept Chat World Sim (Chat) 3 h ago');
+    // last used is the newest message either way; what waits names the chat that has to read it
+    assert.equal(all['World Sim (Chat)'], 'World Sim (Chat) 2 Chat Local LLM 3 h ago Code World Sim (Code) 30 min ago 2 waiting in World Sim (Code)');
+    assert.equal(all['World Sim (Code)'], 'World Sim (Code) 1 Chat World Sim (Chat) 30 min ago 2 waiting in World Sim (Code)');
+    // no connection: still listed; a message that waits for such a name still shows, a read one does not
+    assert.equal(all['Duet claude-setup'], 'Duet claude-setup No connection');
+    assert.equal(all['Setup chat'], 'Setup chat No connection Duet Duet main 3 d ago 1 waiting in Duet main No connection any more');
+    assert.equal(all['Odd <b>one</b>'], 'Odd <b>one</b> No connection'); // text, never markup
+    assert.equal(d.querySelectorAll('#panel-relay a').length, 0);
+    assert.match(text(d.getElementById('y-map')), /not that it was never used/);
+
+    // find narrows the names; what you typed survives a refresh
+    const find = d.getElementById('y-find');
+    find.value = 'SIM world';
+    find.dispatchEvent(new w.Event('input'));
+    assert.deepEqual(Object.keys(cards()), ['World Sim (Chat)', 'World Sim (Code)']);
+    d.querySelector('#y-fresh button').click();
+    await settle();
+    assert.equal(find.value, 'SIM world');
+    assert.equal(Object.keys(cards()).length, 2);
+    find.value = 'nobody';
+    find.dispatchEvent(new w.Event('input'));
+    assert.match(text(d.getElementById('y-map')), /No name on the relay matches that/);
+
+    // all read: no count on the tab, no list on top
+    data.relay.flow.forEach((f) => { f.waiting = 0; f.oldest = null; });
+    d.querySelector('#y-fresh button').click();
+    await settle();
+    assert.equal(c.hidden, true);
+    assert.equal(d.getElementById('y-inbox').childNodes.length, 0);
+    assert.match(text(d.getElementById('y-readouts')), /^To read 0 Nothing waiting /);
+  });
+});
+
+test('Relay tab: a fault in the relay read stays on its own tab', async () => {
+  for (const relayError of [{ code: 'PGRST202', message: 'Could not find the function' }, { code: '42501', message: 'permission denied for table msg' }]) {
+    await page({ signedIn: true, data: sampleData(Date.now()), relayError }, async ({ d, calls }) => {
+      assert.equal(calls.signOut, 0);
+      assert.equal(d.getElementById('app').hidden, false);
+      assert.equal(d.querySelectorAll('#p-live .row').length, 3);
+      assert.equal(d.getElementById('p-err').hidden, true);
+      assert.equal(text(d.getElementById('y-err')), 'Could not read the relay.');
+      assert.equal(d.getElementById('count-relay').hidden, true);
+    });
+  }
 });
 
 test('banner links to the Daily Journaling project', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {

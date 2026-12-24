@@ -1,10 +1,10 @@
-// statusboard app: sign-in, reading the board, drawing the three tabs.
+// statusboard app: sign-in, reading the board, drawing the four tabs.
 // Reads only through the board_* functions in Supabase (schema board, travelboard project).
 // The key below is the project's publishable key: it identifies the project and grants
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.8.0';
+  const APP_VERSION = '0.9.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -35,6 +35,7 @@
   let progressRows = null, progressAt = NaN;
   let rigData = null, rigAt = NaN;
   let newsData = null, newsAt = NaN;
+  let relayData = null, relayAt = NaN;
   let timer = null, busy = false;
 
   // ---------- Progress tab ----------
@@ -325,6 +326,75 @@
     add(list, wrap);
   }
 
+  // ---------- Relay tab ----------
+  // Who may message whom, read live from the relay's own tables. Names, counts and times only.
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const sideTag = (side) => el('span', 'ptag p' + L.sideOf(side)[2], L.sideOf(side)[0]);
+  function relayInbox(b) {
+    const card = el('article', 'row needs_you');
+    add(card, add(el('div', 'top'), el('span', 'name', b.name), el('span', 'tag needs_you', `${b.total} to read`)));
+    b.from.forEach((f) => {
+      const when = Number.isFinite(f.oldest) ? (f.n > 1 ? `, oldest sent ${L.dt(f.oldest)}` : `, sent ${L.dt(f.oldest)}`) : '';
+      add(card, el('p', 'next', `${f.n} from ${f.name}${when}`));
+      if (!f.paired) add(card, el('p', 'detail', 'These two have no connection any more.'));
+    });
+    return card;
+  }
+  function relayCard(m, clock) {
+    const card = el('article', 'peer' + (m.connections ? '' : ' alone'));
+    add(card, add(el('div', 'top'), el('h4', 'name', m.name), el('span', 'tcount', m.connections ? String(m.connections) : 'No connection')));
+    if (!m.links.length) return card;
+    const ul = el('ul', 'peers');
+    m.links.forEach((l) => {
+      const li = add(el('li'), sideTag(l.side), el('span', 'pn', l.name),
+        el('span', 'when', Number.isFinite(l.last) ? L.agoText(clock - l.last) : 'none kept'));
+      if (l.here) add(li, el('span', 'wait', `${l.here} waiting in ${m.name}`));
+      if (l.there) add(li, el('span', 'wait', `${l.there} waiting in ${l.name}`));
+      if (!l.paired) add(li, el('span', 'wait gone', 'No connection any more'));
+      add(ul, li);
+    });
+    return add(card, ul);
+  }
+  function drawRelay() {
+    const now = Date.now();
+    const v = L.relayView(relayData);
+    // Ages run on the server's clock, so a phone clock that is off does not bend them.
+    const read = L.t(relayData && relayData.now);
+    const clock = Number.isFinite(read) && Number.isFinite(relayAt) ? read + (now - relayAt) : now;
+    add(clear($('y-readouts')),
+      readout('To read', String(v.waiting), v.inbox.length ? `In ${plural(v.inbox.length, 'chat')}` : 'Nothing waiting', v.waiting ? 'r-need' : ''),
+      readout('Connections', String(v.connections), plural(v.names, 'name') + (v.alone ? `, ${v.alone} with none` : '')),
+      readout('Last message', v.last ? L.agoText(clock - v.last.at) : 'None', v.last ? `${v.last.from} to ${v.last.to}` : 'None kept'));
+    setCount('count-relay', v.waiting, `${plural(v.waiting, 'message')} to read on the relay`);
+    $('count-relay').hidden = !v.waiting;
+
+    const fresh = clear($('y-fresh'));
+    if (Number.isFinite(relayAt)) fresh.append(`Checked ${L.hstr(relayAt)} hrs.`);
+    add(fresh, refreshButton());
+
+    const inbox = clear($('y-inbox'));
+    if (v.inbox.length) {
+      const list = el('div', 'list');
+      v.inbox.forEach((b) => add(list, relayInbox(b)));
+      add(inbox, el('h2', 'y-h', 'Say "check relay" in'), list);
+    }
+    drawRelayMap(v, clock);
+  }
+  function drawRelayMap(v, clock) {
+    const map = clear($('y-map'));
+    if (!v.names) { add(map, el('p', 'empty', relayData ? 'No names on the relay.' : 'Loading.')); return; }
+    const groups = L.relayFind(v.groups, $('y-find').value);
+    if (!groups.length) { add(map, el('p', 'empty', 'No name on the relay matches that.')); return; }
+    const cols = el('div', 'sides');
+    groups.forEach((g) => {
+      const box = add(el('div', 'side'), el('h3', 'ses-h', `${g.title} (${g.members.length})`));
+      g.members.forEach((m) => add(box, relayCard(m, clock)));
+      add(cols, box);
+    });
+    add(map, cols, el('p', 'fresh', 'The relay clears messages after 14 days at most, sooner once read. "None kept" means no message is left to date it by, not that it was never used.'));
+  }
+  $('y-find').addEventListener('input', () => drawRelay());
+
   // ---------- shared ----------
   // Tab counts. Progress counts areas that need Gary. Rig counts live bookings (running, booked
   // or stale), shown in the needs-you colour only when one of them waits on Gary.
@@ -357,7 +427,7 @@
     busy = true;
     stamp();
     try {
-      const [p, r, n] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news')]);
+      const [p, r, n, y] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay')]);
       if ([p, r, n].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
       if (p.status === 'fulfilled') { progressRows = Array.isArray(p.value) ? p.value : []; progressAt = Date.now(); showErr('p-err', ''); }
       else showErr('p-err', `Could not reach the board.${Number.isFinite(progressAt) ? ` Showing what was read at ${L.hstr(progressAt)} hrs.` : ''}`);
@@ -365,9 +435,13 @@
       else showErr('r-err', `Could not reach the board.${Number.isFinite(rigAt) ? ` Showing what was read at ${L.hstr(rigAt)} hrs.` : ''}`);
       if (n.status === 'fulfilled') { newsData = n.value || {}; newsAt = Date.now(); showErr('n-err', ''); }
       else showErr('n-err', `Could not reach the board.${Number.isFinite(newsAt) ? ` Showing what was read at ${L.hstr(newsAt)} hrs.` : ''}`);
+      // The relay's tables belong to another app: a fault there shows on its own tab and never signs anyone out.
+      if (y.status === 'fulfilled') { relayData = y.value || {}; relayAt = Date.now(); showErr('y-err', ''); }
+      else showErr('y-err', `Could not read the relay.${Number.isFinite(relayAt) ? ` Showing what was read at ${L.hstr(relayAt)} hrs.` : ''}`);
       drawProgress();
       drawRig();
       drawNews();
+      drawRelay();
     } finally {
       busy = false;
     }
@@ -379,7 +453,7 @@
   function stopPolling() { if (timer) clearInterval(timer); timer = null; }
 
   // ---------- tabs ----------
-  const TABS = ['progress', 'rig', 'news'];
+  const TABS = ['progress', 'rig', 'news', 'relay'];
   function pick(name, focus) {
     TABS.forEach((t) => {
       const on = t === name;
@@ -405,11 +479,12 @@
   // ---------- sign-in ----------
   function signedOutView(msg) {
     stopPolling();
-    progressRows = null; rigData = null; newsData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN;
+    progressRows = null; rigData = null; newsData = null; relayData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN; relayAt = NaN;
+    $('y-find').value = '';
     $('app').hidden = true;
     $('signout').hidden = true;
     $('signin').hidden = false;
-    $('who').textContent = "Gary's projects, the shared rig and the rig news";
+    $('who').textContent = "Gary's projects, the shared rig, the rig news and the relay";
     showErr('signin-err', msg || '');
   }
   async function refused() {
@@ -433,6 +508,7 @@
     drawProgress();
     drawRig();
     drawNews();
+    drawRelay();
     await load();
     startPolling();
   }

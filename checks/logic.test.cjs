@@ -276,3 +276,27 @@ test("news: grouped by topic in Gary's order, feeder topic first, then key words
   assert.deepEqual(by.Geopolitics, ['Timed world item|Reuters', 'Untimed world item|Reuters']);
   assert.deepEqual(by['Weather and hazards'], []);
 });
+
+test('relay: links go both ways, odd rows are skipped, find needs every word', () => {
+  const v = L.relayView({
+    members: [{ name: 'B', side: 'duet' }, { name: 'A', side: 'chat' }, null, { side: 'chat' }],
+    pairs: [{ a: 'A', b: 'B' }, { a: 'B', b: 'A' }, { a: 'A', b: 'A' }, 7], // the same pair twice counts once
+    flow: [{ from: 'A', to: 'B', last: '2026-12-24T10:00:00Z', waiting: 1, oldest: '2026-12-24T10:00:00Z' },
+      { from: 'B', to: 'A', last: '2026-12-24T09:00:00Z', waiting: 0, oldest: null }, { from: 'A', to: 'B', last: 'soon', waiting: -2 }],
+  });
+  assert.equal(v.connections, 1);
+  assert.equal(v.names, 2);
+  assert.equal(v.alone, 0);
+  assert.equal(v.waiting, 1);
+  const by = Object.fromEntries(v.groups.flatMap((g) => g.members).map((m) => [m.name, m.links]));
+  assert.deepEqual(by.A, [{ name: 'B', side: 'duet', paired: true, last: L.t('2026-12-24T10:00:00Z'), here: 0, there: 1 }]);
+  assert.deepEqual(by.B, [{ name: 'A', side: 'chat', paired: true, last: L.t('2026-12-24T10:00:00Z'), here: 1, there: 0 }]);
+  assert.deepEqual(v.inbox.map((b) => [b.name, b.total]), [['B', 1]]);
+  assert.deepEqual(L.relayFind(v.groups, ' ').length, 2);
+  assert.deepEqual(L.relayFind(v.groups, 'b').map((g) => g.members[0].name), ['B']);
+  assert.deepEqual(L.relayFind(v.groups, 'a b'), []);
+  for (const none of [null, {}, { members: 'x', pairs: 3, flow: null }]) {
+    const e = L.relayView(none);
+    assert.deepEqual([e.groups, e.inbox, e.waiting, e.connections, e.names, e.last], [[], [], 0, 0, 0, null]);
+  }
+});
