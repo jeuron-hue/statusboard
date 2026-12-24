@@ -1,7 +1,8 @@
 -- statusboard 0008: the Relay tab. The relay is Gary's message service between his chat
 -- projects, Duet channels and Code projects: schema relay in this same Supabase project.
 -- Applied 24/12/26 to the travelboard project (ref nnnnonspfljdkrxstslw) as migration
--- statusboard_relay.
+-- statusboard_relay, with the unread rule below settled the same evening as migration
+-- statusboard_relay_unread. This file is the result of both.
 --
 -- In plain words:
 --   * public.board_relay is the page's read: members only, like board_rig. It adds no table and
@@ -10,7 +11,7 @@
 --     message each other, and for each sender and receiver with a message still kept: when the
 --     newest was sent, how many wait unread and when the oldest of those was sent.
 --   * No message text, topic or id leaves through this door, and it marks nothing as read.
---   * Unread is counted the way a chat's own "check relay" finds it: read_at is null.
+--   * Unread is the relay's own rule: read_at is null and expires_at is still ahead.
 begin;
 
 create function public.board_relay()
@@ -30,8 +31,8 @@ begin
     'flow', coalesce((select jsonb_agg(jsonb_build_object(
         'from', f.sender, 'to', f.recipient, 'last', f.last, 'waiting', f.waiting, 'oldest', f.oldest) order by f.sender, f.recipient)
       from (select sender, recipient, max(sent_at) as last,
-                   count(*) filter (where read_at is null) as waiting,
-                   min(sent_at) filter (where read_at is null) as oldest
+                   count(*) filter (where read_at is null and expires_at > now()) as waiting,
+                   min(sent_at) filter (where read_at is null and expires_at > now()) as oldest
               from relay.msg group by sender, recipient) f), '[]'::jsonb),
     'now', now());
 end;
