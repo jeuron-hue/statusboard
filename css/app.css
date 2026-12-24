@@ -127,7 +127,8 @@ td.t small{display:block;color:var(--ink-muted);font-size:11px}
 .needs.ask b{color:var(--need)}
 .needs small{display:block;color:var(--ink-muted);font-size:12px}
 .muted{color:var(--ink-muted)}
-@media(max-width:640px){
+/* ten columns need about 750 px, so the table stacks into labelled rows below the wide layout */
+@media(max-width:899px){
   table.stack{border:0;background:transparent}
   .stack thead{display:none}
   .stack tr{display:grid;padding:8px 10px;margin-bottom:8px;background:var(--paper-raised);border:1px solid var(--line);border-radius:4px}
