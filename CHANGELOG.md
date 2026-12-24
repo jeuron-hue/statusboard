@@ -2,6 +2,16 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.8.0, 24/12/26 1759 hrs
+- Rig tab has a new Claude sessions list below the bookings, for sessions claude-rig starts by itself with no window. Each card shows the session, its step, its state, when it started and when it was last seen. It also shows how far it is, which job it waits for and what to open next, when the session gives them.
+- An ended session says Finished or Failed with the time it ended, under an Ended heading below the open ones. It stays until the rig removes it.
+- A session that needs you comes first and adds to the Needs you card and to the number and colour on the Rig tab.
+- A queued, running or job-waiting session not seen for over 12 minutes shows "No sign of life". When the rig itself stops sending, sessions show "Rig not sending" and no live one is called dead. A session that waits on you or on a chat is never called dead.
+- Sessions are not bookings: Rig now, Free from and the overlap check ignore them. With no sessions the list takes no space.
+- Database record: supabase/migrations 0007 (board.rig_sessions and board.rig_writer.sessions_at; public.board_rig_sessions_push_token for the rig; public.board_rig returns both), applied 24/12/26.
+- Rig: tools/rig_alive.py now sends the session files as a second set beside the job signals. A fault in one set does not hold up the other or the booking push.
+- Tests for each session state on the page and for the session sender.
+
 ## v0.7.0, 24/12/26 1724 hrs
 - Rig tab has a new Last seen alive column for live bookings, so a job that runs without a window can no longer crash unnoticed. It shows how long ago the job was last seen, with its progress when it gives one, such as "1 of 4 months". Queued jobs show it too, marked "in the queue".
 - A job not seen for over 12 minutes shows "No sign of life" with the time it was last seen. A job that sends no signal shows "Unknown", because some jobs run without one. When the rig itself stops sending, jobs show "Rig not sending" and a note says so, and no job is called dead for it.

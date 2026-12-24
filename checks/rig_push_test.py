@@ -1,6 +1,6 @@
 """Tests for tools/rig_push.py (which lines it picks, how it reads the file, the free space it
-adds), tools/rig_news.py (when it sends news.json) and tools/rig_alive.py (which signals it sends
-and when). No network: the send is replaced with a fake."""
+adds), tools/rig_news.py (when it sends news.json) and tools/rig_alive.py (which job signals and
+Claude sessions it sends and when). No network: the send is replaced with a fake."""
 import datetime as dt
 import importlib.util
 import io
@@ -113,14 +113,15 @@ class Alive(unittest.TestCase):
         os.mkdir(self.dir)
         with open(os.path.join(self.home, 'rig-token.txt'), 'w', encoding='utf-8') as f:
             f.write('t' * 43 + '\n')
-        self.sent, self.fail = [], False
+        self.ses_dir = os.path.join(self.home, 'sessions')  # made only by the session tests
+        self.sent, self.sent_sessions, self.fail = [], [], False
         real_send, real_sleep = ra.send, ra.time.sleep
 
-        def fake(token, jobs, timeout=10):
-            if self.fail:
+        def fake(token, kind, items, timeout=10):
+            if self.fail in (True, kind['word']):
                 raise ra.urllib.error.URLError('offline')
-            self.sent.append(jobs)
-            return {'jobs': len(jobs)}
+            (self.sent if kind is ra.JOBS else self.sent_sessions).append(items)
+            return {kind['word']: len(items)}
         ra.send = fake
         ra.time.sleep = lambda s: None
         self.addCleanup(setattr, ra, 'send', real_send)
@@ -134,7 +135,7 @@ class Alive(unittest.TestCase):
         return d
 
     def run_once(self, *extra):
-        return ra.run(['--home', self.home, '--alive', self.dir, *extra])
+        return ra.run(['--home', self.home, '--alive', self.dir, '--sessions', self.ses_dir, *extra])
 
     def age_state(self, minutes):
         p = os.path.join(self.home, 'alive-push-state.json')
@@ -195,12 +196,12 @@ class Alive(unittest.TestCase):
     def test_only_agreed_fields_and_sane_values(self):
         now = dt.datetime.now(dt.timezone.utc)
         ok = {'project': 'p', 'job': 'j', 'state': 'waiting', 'ts': now.isoformat()}
-        self.assertEqual(ra.clean(dict(ok, note='x', progress=' 1 of\n4 \u0007months '), now), dict(ok, progress='1 of 4 months'))
-        self.assertEqual(len(ra.clean(dict(ok, progress='y' * 90), now)['progress']), 60)
+        self.assertEqual(ra.clean_job(dict(ok, note='x', progress=' 1 of\n4 \u0007months '), now), dict(ok, progress='1 of 4 months'))
+        self.assertEqual(len(ra.clean_job(dict(ok, progress='y' * 90), now)['progress']), 60)
         for bad in ({'state': 'done'}, {'ts': '2026-12-24T17:00:00'}, {'ts': None}, {'job': ''}, {'project': 7},
                     {'ts': (now + dt.timedelta(hours=1)).isoformat()}):
-            self.assertIsNone(ra.clean(dict(ok, **bad), now), bad)
-        self.assertIsNone(ra.clean([ok], now))
+            self.assertIsNone(ra.clean_job(dict(ok, **bad), now), bad)
+        self.assertIsNone(ra.clean_job([ok], now))
 
     def test_other_files_are_ignored_and_a_bom_is_fine(self):
         a = self.write('a')
@@ -238,6 +239,88 @@ class Alive(unittest.TestCase):
             self.assertEqual(ra.run_safely(), 9)
         finally:
             ra.run = real
+
+
+class Sessions(Alive):
+    """The same rules for the second folder, plus what is special to sessions. Every job test
+    above runs again here with a sessions folder present."""
+
+    def setUp(self):
+        super().setUp()
+        os.mkdir(self.ses_dir)
+
+    def session(self, name, minutes_ago=1, **over):
+        ts = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))) - dt.timedelta(minutes=minutes_ago)
+        d = dict({'project': 'localllm', 'session': name, 'state': 'running', 'ts': ts.isoformat()}, **over)
+        with open(os.path.join(self.ses_dir, f'localllm-{name}.json'), 'w', encoding='utf-8') as f:
+            json.dump(d, f)
+        return d
+
+    def log_lines(self):  # the job tests count only their own lines
+        return [x for x in super().log_lines() if ' sessions: ' not in x]
+
+    def test_no_folder_sends_and_logs_nothing(self):
+        os.rmdir(self.ses_dir)
+        super().test_no_folder_sends_and_logs_nothing()
+        self.assertEqual(self.sent_sessions, [])
+
+    def test_sessions_go_through_their_own_door(self):
+        s = self.session('a', step='P2-S15', started='2026-12-24T17:00:00+08:00', progress='1 of 3', waits_for='vault', next='Read it')
+        self.run_once()
+        self.run_once()
+        self.assertEqual((self.sent, self.sent_sessions), ([[]], [[s]]))
+        os.remove(os.path.join(self.ses_dir, 'localllm-a.json'))
+        self.run_once()
+        self.assertEqual(self.sent_sessions[-1], [])
+        self.assertEqual(ra.SESSIONS['rpc'], 'board_rig_sessions_push_token')
+
+    def test_a_fault_in_one_set_does_not_hold_up_the_other(self):
+        self.write('j')
+        self.session('a')
+        self.fail = 'jobs'
+        self.assertEqual(self.run_once(), 5)
+        self.assertEqual((len(self.sent), len(self.sent_sessions)), (0, 1))
+        self.fail = 'sessions'
+        self.assertEqual(self.run_once('--force'), 5)
+        self.assertEqual((len(self.sent), len(self.sent_sessions)), (1, 1))
+
+    def test_run_safely_tries_both(self):
+        real, seen = ra.run, []
+
+        def boom(argv=None, kinds=()):
+            seen.extend(k['word'] for k in kinds)
+            raise RuntimeError('x')
+        real_home = ra.home_dir
+        ra.run, ra.home_dir = boom, lambda: self.home
+        try:
+            self.assertEqual(ra.run_safely(), 9)
+        finally:
+            ra.run, ra.home_dir = real, real_home
+        self.assertEqual(seen, ['jobs', 'sessions'])
+
+    def test_session_fields(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        t = now.isoformat()
+        ok = {'project': 'p', 'session': 's', 'state': 'finished', 'ts': t}
+        for state in ('queued', 'running', 'waiting_job', 'waiting_chat', 'needs_gary', 'finished', 'failed'):
+            self.assertEqual(ra.clean_session(dict(ok, state=state, note='x'), now), dict(ok, state=state))
+        self.assertEqual(ra.clean_session(dict(ok, started=t, ended=t), now), dict(ok, started=t, ended=t))
+        self.assertNotIn('ended', ra.clean_session(dict(ok, state='running', ended=t), now))
+        # a bad started or ended drops that field, never the session
+        self.assertEqual(ra.clean_session(dict(ok, started='yesterday', ended=(now + dt.timedelta(hours=1)).isoformat(), step=None, next=7), now), ok)
+        cut = ra.clean_session(dict(ok, session='a' * 200, step='b' * 200, progress='c' * 200, waits_for='d' * 200, next='e\n' * 200), now)
+        self.assertEqual([len(cut[k]) for k in ('session', 'step', 'progress', 'waits_for')], [60, 60, 60, 120])
+        self.assertNotIn('\n', cut['next'])
+        for bad in ({'state': 'waiting'}, {'session': ''}, {'ts': None}):
+            self.assertIsNone(ra.clean_session(dict(ok, **bad), now), bad)
+
+    def test_one_that_waits_on_gary_is_never_crowded_out(self):
+        for i in range(60):
+            self.session(f'done{i}', state='finished')
+        self.session('gary', minutes_ago=5000, state='needs_gary')
+        self.run_once()
+        self.assertEqual(len(self.sent_sessions[0]), 50)
+        self.assertEqual(self.sent_sessions[0][0]['session'], 'gary')
 
 
 class EndOfPush(unittest.TestCase):

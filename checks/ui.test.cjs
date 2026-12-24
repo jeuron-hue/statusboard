@@ -220,6 +220,70 @@ test('Rig tab: last seen alive in each state', () => {
   });
 });
 
+test('Rig tab: Claude sessions in each state', () => {
+  const now = Date.now();
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const data = sampleData(now);
+  const ses = (session, state, min, over) => ({ project: 'localllm', session, step: 'P2-S15', state, started: m(-90), ts: m(min), ...over });
+  data.rig = { now: m(0), last_received: null, writer: { pushed_at: m(-9), alive_at: m(-1), sessions_at: m(-1) }, lines: [], alive: [], sessions: [
+    ses('a-done', 'finished', -20, { ended: m(-20), next: 'Read the report' }), ses('b-broke', 'failed', -10, { ended: m(-10) }),
+    ses('c-run', 'running', -3, { progress: '3 of 8 files' }), ses('d-dead', 'running', -30), ses('e-queued', 'queued', -2),
+    ses('f-job', 'waiting_job', -2, { waits_for: 'vault-rebuild' }), ses('g-chat', 'waiting_chat', -400, { next: 'Local LLM chat' }),
+    ses('h-you', 'needs_gary', -500, { next: '<a href="https://evil.example">https://evil.example</a>' })] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const box = d.getElementById('r-sessions');
+    assert.equal(box.hidden, false);
+    const [open, ended] = [...box.querySelectorAll('.list')].map((l) => [...l.querySelectorAll('.ses')].map(text));
+    const T = '\\d\\d/\\d\\d/\\d\\d \\d{4} hrs', head = 'Local LLM P2-S15 ';
+    const like = (got, want) => assert.match(got, new RegExp('^' + want + '$'));
+    like(open[0], `h-you Needs you ${head}Open next: <a href="https://evil.example">https://evil.example</a> Started ${T} Updated ${T}`);
+    like(open[1], `d-dead No sign of life ${head}Last seen ${T}, state then: running Started ${T}`);
+    like(open[2], `c-run Running ${head}3 of 8 files Started ${T} Seen 3 min ago`);
+    like(open[3], `f-job Waiting for a job ${head}Waits for vault-rebuild Started ${T} Seen 2 min ago`);
+    like(open[4], `g-chat Waiting for a chat ${head}Open next: Local LLM chat Started ${T} Updated ${T}`);
+    like(open[5], `e-queued Queued ${head}Started ${T} Seen 2 min ago`);
+    like(ended[0], `b-broke Failed ${head}Ended ${T} Started ${T}`);
+    like(ended[1], `a-done Finished ${head}Ended ${T} Open next: Read the report Started ${T}`);
+    assert.equal(text(box.querySelector('h3')), 'Ended (2)');
+    assert.equal(box.querySelectorAll('a').length, 0); // text, never a link
+    // it adds to Needs you and the tab, and leaves the bookings side alone
+    assert.match(text(d.getElementById('r-readouts')), /^Rig now Free Nothing booked Free from Now No live bookings left Needs you 1 h-you$/);
+    const c = d.getElementById('count-rig');
+    assert.equal(text(c), '1');
+    assert.equal(c.className, 'count');
+    assert.equal(c.title, '0 live bookings, 0 waiting on you; 1 Claude session needs you');
+    assert.match(text(d.getElementById('r-table')), /No live bookings/);
+    assert.equal(text(d.getElementById('r-note')), '');
+
+    // the rig stopped sending 40 minutes ago
+    data.rig.writer = { pushed_at: m(-45), alive_at: m(-40), sessions_at: m(-40) };
+    data.rig.sessions = [ses('c-run', 'running', -43), ses('g-chat', 'waiting_chat', -400), ses('a-done', 'finished', -60, { ended: m(-60) })];
+    d.querySelector('#r-fresh button').click();
+    await settle();
+    const cards = [...box.querySelectorAll('.ses')].map(text);
+    like(cards[0], `c-run Rig not sending ${head}Last seen ${T}, state then: running Started ${T}`);
+    assert.match(cards[1], /^g-chat Waiting for a chat /);
+    assert.match(cards[2], /^a-done Finished /);
+    assert.match(text(d.getElementById('r-note')), /can't tell which Claude sessions are still open/);
+    assert.ok(c.classList.contains('zero'));
+
+    // the rig dropped the files: the list goes
+    data.rig.sessions = [];
+    d.querySelector('#r-fresh button').click();
+    await settle();
+    assert.equal(box.hidden, true);
+    assert.equal(box.childNodes.length, 0);
+    assert.equal(text(d.getElementById('r-note')), '');
+  });
+});
+
+test('Rig tab: no sessions, or a rig that never sent any, takes no space', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
+  d.getElementById('tab-rig').click();
+  assert.equal(d.getElementById('r-sessions').hidden, true);
+  assert.equal(d.getElementById('r-sessions').childNodes.length, 0);
+}));
+
 test('Rig tab: a phone clock that is an hour fast calls no live job dead', () => {
   const now = Date.now() - H; // the server's clock, as the phone sees it
   const m = (min) => new Date(now + min * 60e3).toISOString();
