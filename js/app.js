@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.5.3';
+  const APP_VERSION = '0.6.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -95,14 +95,16 @@
   function cell(label, ...kids) { const td = el('td'); td.dataset.l = label; add(td, ...kids); return td; }
   function rigTable(list, clashes, now) {
     const tbl = el('table', 'stack');
-    const head = add(el('tr'), ...['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Status', 'Free in', 'Needs you'].map((h) => el('th', null, h)));
+    const head = add(el('tr'), ...['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Free in', 'Needs you'].map((h) => el('th', null, h)));
     add(tbl, add(el('thead'), head));
     const body = el('tbody');
     list.forEach((b) => {
       const tr = el('tr');
       const proj = el('span', 'ptag p' + L.pidx(b.project), L.pname(b.project));
       const start = Number.isFinite(b.started) ? b.started : b.planned;
-      const end = Number.isFinite(b.ended) ? b.ended : Number.isFinite(b.cancelled) ? b.cancelled : b.eta;
+      const actual = timeCell('Actual end', L.actualEnd(b));
+      if (L.live(b.status)) add(actual, el('span', 'muted', 'Not yet'));
+      else if (b.status === 'cancelled') add(actual, document.createTextNode(' '), el('small', null, 'cancelled'));
       const st = cell('Status', el('span', 'st s-' + b.status, L.STATUS_WORD[b.status]));
       clashes.filter((c) => c.a === b || c.b === b).forEach((c) => {
         const other = c.a === b ? c.b : c.a;
@@ -122,7 +124,8 @@
         cell('Holds', document.createTextNode(b.holds.length ? b.holds.join(', ') : 'none listed')),
         timeCell('Booked at', b.claimTs),
         timeCell(b.started ? 'Started' : 'Start', start),
-        timeCell(b.ended ? 'Ended' : b.cancelled ? 'Cancelled' : 'Expected end', end),
+        timeCell('Expected end', b.eta),
+        actual,
         st,
         cell('Free in', document.createTextNode(L.freeIn(b, now))),
         cell('Needs you', needs));

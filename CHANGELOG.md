@@ -2,6 +2,12 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.6.0, 24/12/26 1704 hrs
+- Rig tab has a new Actual end column beside Expected end, in the live table and under Show finished. A finished job shows both, so it is easy to see how far off the booking was. A live job says "Not yet". A cancelled job shows when it was cancelled, marked cancelled.
+- Expected end now stays as booked after a job finishes. Before, it was replaced by the time the job ended. A cancelled job's Start also stays as planned; it used to turn into the time of the cancel.
+- The rig table stacks into labelled rows on any screen narrower than 900 px (was 640 px), as ten columns do not fit there.
+- Tests for the new column, including end and cancel lines that repeat their own time as the expected end, as the rig writes them.
+
 ## v0.5.3, 23/12/26 2118 hrs
 - The icon files have new names with the colour in them (icons/icon-green-192.png and so on), so apps installed before v0.5.2 can pick up the green icon. Chrome looks for a new icon only when its address in the manifest changes, and v0.5.2 kept the old names. The pictures and the app's identity are unchanged.
 - On a computer: tap Reload when the app offers it, then open the 3-dot menu and accept Review app update.

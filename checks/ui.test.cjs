@@ -140,7 +140,7 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
   assert.match(text(trs[0]), /World Sim gate-rerun gpu, 8080 .*Running Overlaps chest-b02 3 h No/);
   assert.match(text(trs[1]), /Local LLM chest-b02 .*Booked .*Approve/);
   assert.ok(trs[1].querySelector('.warn')); // overlaps gate-rerun on gpu
-  assert.equal(trs[0].querySelectorAll('td').length, 9);
+  assert.equal(trs[0].querySelectorAll('td').length, 10);
   assert.equal(trs[0].querySelector('td').dataset.l, 'Project');
   assert.equal(text(d.getElementById('r-done-sum')), 'Show finished (1)');
   assert.match(text(d.getElementById('r-note')), /not sending the board here yet/);
@@ -153,8 +153,41 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
   assert.match(text(d.getElementById('r-disks')), /^D: free not read Not sent yet E: free not read Not sent yet$/);
   // headings in the order the rig page uses
   assert.deepEqual([...d.querySelectorAll('#r-table th')].map(text),
-    ['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Status', 'Free in', 'Needs you']);
+    ['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Free in', 'Needs you']);
+  // a live job shows its expected end and has no actual end yet
+  const col = (tr, l) => [...tr.querySelectorAll('td')].find((td) => td.dataset.l === l);
+  trs.forEach((tr) => {
+    assert.match(text(col(tr, 'Expected end')), /hrs$/);
+    assert.equal(text(col(tr, 'Actual end')), 'Not yet');
+  });
 }));
+
+test('Rig tab: finished and cancelled jobs show expected and actual end side by side', () => {
+  const data = sampleData(Date.now());
+  // as the rig writes them: closing lines repeat their own ts as planned_start and eta_end
+  const line = (job, event, ts, planned_start, eta_end) => ({ project: 'localllm', job, event, ts, planned_start, eta_end, holds: ['gpu'] });
+  const cl = '2026-12-23T13:54:00Z', eta = '2026-12-23T22:54:00Z', end = '2026-12-23T17:31:00Z';
+  data.rig = { lines: [
+    line('s11-v2', 'claim', cl, cl, eta), line('s11-v2', 'start', cl, cl, eta), line('s11-v2', 'end', end, end, end),
+    line('dropped', 'claim', cl, '2026-12-23T14:00:00Z', eta), line('dropped', 'cancel', end, end, end),
+    line('cut-off', 'end', cl, cl, cl), // its claim is older than the lines kept
+  ], writer: null, last_received: null };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const row = (job) => {
+      const tr = [...d.querySelectorAll('#r-done tbody tr')].find((x) => text(x.querySelector('.job')) === job);
+      return Object.fromEntries([...tr.querySelectorAll('td')].map((td) => [td.dataset.l, text(td)]));
+    };
+    const a = row('s11-v2'), b = row('dropped'), c = row('cut-off');
+    assert.match(a['Expected end'], /^24\/12\/26 ?0654 hrs$/);
+    assert.match(a['Actual end'], /^24\/12\/26 ?0131 hrs$/);
+    assert.match(b.Start, /^23\/12\/26 ?2200 hrs$/);
+    assert.match(b['Expected end'], /^24\/12\/26 ?0654 hrs$/);
+    assert.match(b['Actual end'], /^24\/12\/26 ?0131 hrs cancelled$/);
+    assert.equal(c['Expected end'], '');
+    assert.match(c['Actual end'], /^23\/12\/26 ?2154 hrs$/);
+  });
+});
 
 test('Rig count shows a running job that needs nothing from Gary', () => {
   const data = sampleData(Date.now());

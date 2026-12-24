@@ -6,7 +6,9 @@
 // stale 2 days after its last update; the Open button only for https://claude.ai/ links.
 // Rig rules come from the Rig booking board page (15/12/26): claims lines become bookings
 // keyed project|job; status cancelled, done, stale (no end 1 h past eta_end), running, booked;
-// live bookings sorted by start; finished ones hidden behind Show finished.
+// live bookings sorted by start; finished ones hidden behind Show finished. The rig's end and
+// cancel lines repeat their own time as planned_start and eta_end, so a booking keeps its planned
+// start and expected end from its claim and start lines, and its actual end from the line's ts.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -105,8 +107,9 @@
       }
       if (!b) return;
       if (Array.isArray(ln.holds) && ln.holds.length) b.holds = ln.holds.map(String);
-      if (ln.planned_start) b.planned = t(ln.planned_start);
-      if (ln.eta_end) b.eta = t(ln.eta_end);
+      const closing = ev === 'end' || ev === 'cancel';
+      if (ln.planned_start && !closing) b.planned = t(ln.planned_start);
+      if (ln.eta_end && !closing) b.eta = t(ln.eta_end);
       if (ln.needs_gary) b.needs = String(ln.needs_gary);
       if (ln.approved_ts) b.approved = t(ln.approved_ts);
       if (ev === 'claim' && !Number.isFinite(b.claimed)) b.claimed = t(ln.ts);
@@ -123,10 +126,12 @@
     return b.started ? 'running' : 'booked';
   }
   const live = (s) => s === 'booked' || s === 'running' || s === 'stale';
+  // When a job really finished: its end, or the moment it was cancelled. NaN while it is live.
+  const actualEnd = (b) => (Number.isFinite(b.ended) ? b.ended : Number.isFinite(b.cancelled) ? b.cancelled : NaN);
   function span(b) {
     const s = Number.isFinite(b.started) ? b.started : Number.isFinite(b.planned) ? b.planned : b.claimTs;
-    const e = Number.isFinite(b.ended) ? b.ended : Number.isFinite(b.cancelled) ? b.cancelled : b.eta;
-    return [s, e];
+    const done = actualEnd(b);
+    return [s, Number.isFinite(done) ? done : b.eta];
   }
   const ALL_HOLDS = ['gpu', 'fence', '8080'];
   function overlaps(list) {
@@ -299,7 +304,7 @@
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
-    bookings, status, live, span, overlaps, waitsOnGary, freeIn, rigView, pname, pidx,
+    bookings, status, live, actualEnd, span, overlaps, waitsOnGary, freeIn, rigView, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,

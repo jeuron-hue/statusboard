@@ -132,6 +132,16 @@ test('real rig file of 15/12/26: one running booking, six finished', () => {
   assert.equal(v.holder.job, 'chest-go-B02');
   assert.equal(v.finished.length, 6);
   assert.equal(v.needs.length, 0);
+  // end and cancel lines carry eta_end equal to their own ts: the expected end must survive them
+  const by = (job, s) => v.finished.find((b) => b.job === job && b.status === s);
+  const seed2 = by('gate-rerun-seed2', 'done');
+  assert.equal(seed2.eta, Date.parse('2026-12-15T15:08:03Z')); // from its start line
+  assert.equal(L.actualEnd(seed2), Date.parse('2026-12-15T12:43:40Z'));
+  const undo = by('undo-WO-0013', 'cancelled');
+  assert.equal(undo.planned, Date.parse('2026-12-15T15:15:41Z'));
+  assert.equal(undo.eta, Date.parse('2026-12-15T15:21:41Z'));
+  assert.equal(L.actualEnd(undo), Date.parse('2026-12-15T07:40:34Z'));
+  assert.ok(Number.isNaN(L.actualEnd(v.shown[0])));
 });
 
 test('free space marks: 100 GB or less warns, 40 GB or less stops, null is not read', () => {
