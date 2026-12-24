@@ -13,6 +13,11 @@
 // Over 12 minutes old means no sign of life; no signal at all means unknown, never dead, because
 // some jobs run without the runner; and when the rig itself has stopped sending, no job is
 // called dead for it. A signal shows the job is open, not that it is getting anywhere.
+// Session rules (24/12/26): Claude sessions that run on the rig with no window are a list of their
+// own, never bookings, so they change neither Rig now, Free from nor the overlap check. The
+// 12 minute rule holds for the states with a process behind them (queued, running, waiting for
+// a job). One that waits on Gary or a chat may have none, so it is never called dead. The page
+// mirrors the rig's folder: ended sessions stay, below the open ones, until the rig drops them.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -28,6 +33,12 @@
   const STATE = { needs_you: ['Needs you', 0], blocked: ['Blocked', 1], on_track: ['On track', 2], idle: ['Idle', 3] };
   const PROJECTS = { localllm: ['Local LLM', 0], worldsim: ['World Sim', 1] };
   const STATUS_WORD = { booked: 'Booked', running: 'Running', done: 'Done', cancelled: 'Cancelled', stale: 'Stale' };
+
+  // Claude sessions on the rig: words, whether a process should be signing, place in the list.
+  const SESSION = {
+    needs_gary: ['Needs you', false, 0], running: ['Running', true, 2], waiting_job: ['Waiting for a job', true, 3],
+    waiting_chat: ['Waiting for a chat', false, 4], queued: ['Queued', true, 5], failed: ['Failed', false, 6], finished: ['Finished', false, 6],
+  };
 
   // ---------- time, always Singapore ----------
   const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Singapore', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -176,6 +187,9 @@
   }
   // Alive signals as board_rig returns them: one per job, plus when the rig last sent the set
   // (alive_at, null until its first send). at is the moment they were read, by the server's clock.
+  const isQuiet = (sent, at) => Number.isFinite(sent) && at - sent > ALIVE_LOST;
+  // A signal's kind: old by the time of the last send means lost, else the rig stopped or it is fresh.
+  const signKind = (ts, set) => ((set.quiet ? set.sent : set.at) - ts > ALIVE_LOST ? 'lost' : set.quiet ? 'quiet' : 'fresh');
   function aliveSet(data, at) {
     const sent = t(data && data.writer && data.writer.alive_at);
     const jobs = new Map();
@@ -184,7 +198,7 @@
       if (!Number.isFinite(ts)) return;
       jobs.set(`${s.project}|${s.job}`, { ts, waiting: s.state === 'waiting', progress: typeof s.progress === 'string' ? s.progress.trim().slice(0, 60) : '' });
     });
-    return { jobs, sent, at, quiet: Number.isFinite(sent) && at - sent > ALIVE_LOST };
+    return { jobs, sent, at, quiet: isQuiet(sent, at) };
   }
   // What to say about one live booking:
   //   fresh    seen within 12 minutes
@@ -194,8 +208,31 @@
   function aliveOf(b, set) {
     const s = set.jobs.get(`${b.project}|${b.job}`);
     if (!s || !Number.isFinite(set.sent) || s.ts < b.claimTs - MIN) return { kind: 'unknown' };
-    const old = (set.quiet ? set.sent : set.at) - s.ts > ALIVE_LOST;
-    return { kind: old ? 'lost' : set.quiet ? 'quiet' : 'fresh', ts: s.ts, progress: s.progress, queued: s.waiting && b.status === 'booked' };
+    return { kind: signKind(s.ts, set), ts: s.ts, progress: s.progress, queued: s.waiting && b.status === 'booked' };
+  }
+  // Claude sessions as board_rig returns them, at the moment they were read by the server's clock.
+  // open: still going or waiting, those that need Gary first, then those with no sign of life.
+  // ended: finished and failed, newest end first. kind is fresh, lost or quiet as in aliveOf, or
+  // '' for a state that has no process to sign for it.
+  function sessionsView(data, at) {
+    const sent = t(data && data.writer && data.writer.sessions_at);
+    const set = { sent, at, quiet: isQuiet(sent, at) };
+    const all = [];
+    (data && Array.isArray(data.sessions) ? data.sessions : []).forEach((s) => {
+      if (!s || typeof s !== 'object' || !Object.hasOwn(SESSION, s.state)) return;
+      const ts = t(s.ts);
+      const [word, signs, rank] = SESSION[s.state];
+      const kind = signs && Number.isFinite(ts) ? signKind(ts, set) : '';
+      all.push({
+        project: str(s.project, 40) || '?', session: str(s.session, 60) || '?', step: str(s.step, 60), state: s.state, word, kind, ts,
+        started: t(s.started), ended: t(s.ended), over: s.state === 'finished' || s.state === 'failed',
+        progress: str(s.progress, 60), waitsFor: str(s.waits_for, 120), next: str(s.next, 120), rank: kind === 'lost' ? 1 : rank,
+      });
+    });
+    const when = (s) => { const v = s.over && Number.isFinite(s.ended) ? s.ended : s.ts; return Number.isFinite(v) ? v : 0; };
+    all.sort((a, b) => a.rank - b.rank || when(b) - when(a) || a.session.localeCompare(b.session));
+    const open = all.filter((s) => !s.over);
+    return { open, ended: all.filter((s) => s.over), needs: open.filter((s) => s.state === 'needs_gary'), sent, quiet: set.quiet, signing: open.some((s) => s.kind) };
   }
   const agoText = (ms) => (ms < MIN ? 'just now' : `${ago(ms)} ago`);
   // Free space on the rig's D: and E: drives (note B, agreed 16/12/26): the rig sends GB with one
@@ -333,7 +370,7 @@
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
-    bookings, status, live, actualEnd, span, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, agoText, pname, pidx,
+    bookings, status, live, actualEnd, span, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, sessionsView, agoText, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,

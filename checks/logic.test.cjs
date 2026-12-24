@@ -189,6 +189,31 @@ test('last seen alive: fresh, lost, rig not sending, unknown', () => {
   assert.equal(L.agoText(5 * L.MIN), '5 min ago');
 });
 
+test('claude sessions: order, signs of life, endings', () => {
+  const m = (min) => new Date(NOW + min * L.MIN).toISOString();
+  const ses = (session, state, min, over) => ({ project: 'localllm', session, state, ts: m(min), ...over });
+  const view = (sessions, sent = -1) => L.sessionsView({ sessions, writer: { sessions_at: sent === null ? null : m(sent) } }, NOW);
+  const all = [ses('done-old', 'finished', -900, { ended: m(-900) }), ses('broke', 'failed', -30, { ended: m(-30) }), ses('done-new', 'finished', -5, { ended: m(-5) }),
+    ses('q', 'queued', -2), ses('chat', 'waiting_chat', -600), ses('job', 'waiting_job', -2, { waits_for: 'vault-rebuild' }), ses('run', 'running', -12),
+    ses('dead', 'running', -13), ses('dead-q', 'queued', -40), ses('gary', 'needs_gary', -2000)];
+  let v = view(all);
+  assert.deepEqual(v.open.map((s) => [s.session, s.kind]), [['gary', ''], ['dead', 'lost'], ['dead-q', 'lost'], ['run', 'fresh'], ['job', 'fresh'], ['chat', ''], ['q', 'fresh']]);
+  assert.deepEqual(v.ended.map((s) => s.session), ['done-new', 'broke', 'done-old']);
+  assert.deepEqual(v.needs.map((s) => s.session), ['gary']);
+  assert.equal(v.ended[0].ended, NOW - 5 * L.MIN);
+  // the rig stopped sending 40 minutes ago: nothing alive then is called dead, and endings stay
+  v = view([ses('run', 'running', -42), ses('dead', 'running', -60), ses('gary', 'needs_gary', -42), ses('done', 'finished', -50, { ended: m(-50) })], -40);
+  assert.equal(v.quiet, true);
+  assert.deepEqual([...v.open, ...v.ended].map((s) => [s.session, s.kind]), [['gary', ''], ['dead', 'lost'], ['run', 'quiet'], ['done', '']]);
+  // before the first send, and whatever junk arrives
+  for (const d of [null, {}, { sessions: 'x' }, { sessions: [null, 5, { state: 'running!' }, { state: 'constructor' }], writer: null }]) {
+    v = L.sessionsView(d, NOW);
+    assert.deepEqual([v.open, v.ended, v.needs, v.quiet], [[], [], [], false]);
+  }
+  assert.equal(view([ses('s', 'finished', -5)]).ended[0].over, true); // no end time given: still ended
+  assert.equal(view([ses('x'.repeat(90), 'running', -1, { next: 'y'.repeat(200) })]).open[0].next.length, 120);
+});
+
 test('news: newest run, stale before today in Singapore, cleaned strings and links', () => {
   // NOW is 15/12/26 2000 hrs Singapore
   const res = { latest: { run_date: '2026-12-15', received_at: iso(-12), data: {

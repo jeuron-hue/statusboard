@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.7.0';
+  const APP_VERSION = '0.8.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -147,6 +147,35 @@
     });
     return add(tbl, body);
   }
+  // Claude sessions that run on the rig with no window. Every string is drawn as text, never a
+  // link: "next" is written by a session on the rig, not by this app.
+  function sessionCard(s, clock) {
+    const tone = s.kind === 'lost' || s.state === 'failed' ? 'fail' : s.kind === 'quiet' ? 'watch' : s.state;
+    const card = el('article', 'row ses ses-' + tone);
+    const tag = s.kind === 'lost' ? 'No sign of life' : s.kind === 'quiet' ? 'Rig not sending' : s.word;
+    add(card, add(el('div', 'top'), el('span', 'name', s.session), el('span', 'tag ses-tag', tag)));
+    add(card, add(el('p', 'detail'), el('span', 'ptag p' + L.pidx(s.project), L.pname(s.project)), s.step ? document.createTextNode(' ' + s.step) : null));
+    if (s.over) add(card, el('p', 'next ses-end', Number.isFinite(s.ended) ? `Ended ${L.dt(s.ended)}` : 'Ended, time not given'));
+    else if (s.kind === 'lost' || s.kind === 'quiet') add(card, el('p', 'next ses-end', `Last seen ${L.dt(s.ts)}, state then: ${s.word.toLowerCase()}`));
+    if (s.next) add(card, el('p', 'next', `Open next: ${s.next}`));
+    if (s.waitsFor && !s.over) add(card, el('p', 'detail', `Waits for ${s.waitsFor}`));
+    if (s.progress) add(card, el('p', 'detail', s.progress));
+    const meta = el('div', 'meta');
+    if (Number.isFinite(s.started)) add(meta, el('span', null, `Started ${L.dt(s.started)}`));
+    if (s.kind === 'fresh') add(meta, el('span', 'al a-fresh', `Seen ${L.agoText(clock - s.ts)}`));
+    else if (!s.kind && !(s.over && Number.isFinite(s.ended)) && Number.isFinite(s.ts)) add(meta, el('span', null, `Updated ${L.dt(s.ts)}`));
+    return add(card, meta);
+  }
+  function drawSessions(v, clock) {
+    const box = clear($('r-sessions'));
+    box.hidden = !v.open.length && !v.ended.length;
+    if (box.hidden) return;
+    add(box, el('h2', null, 'Claude sessions'));
+    const list = (items) => { const d = el('div', 'list'); items.forEach((s) => add(d, sessionCard(s, clock))); return d; };
+    if (v.open.length) add(box, list(v.open));
+    if (v.signing) add(box, el('p', 'fresh', 'Seen means the session was open then, not that it is getting anywhere.'));
+    if (v.ended.length) add(box, el('h3', 'ses-h', `Ended (${v.ended.length})`), list(v.ended));
+  }
   function drawRig() {
     const now = Date.now();
     const lines = rigData && Array.isArray(rigData.lines) ? rigData.lines : [];
@@ -156,14 +185,18 @@
     const readAt = Number.isFinite(L.t(rigData && rigData.now)) ? L.t(rigData.now) : Number.isFinite(rigAt) ? rigAt : now;
     const signals = L.aliveSet(rigData, readAt);
     const alive = { of: (b) => L.aliveOf(b, signals), clock: readAt + (Number.isFinite(rigAt) ? now - rigAt : 0) };
+    const ses = L.sessionsView(rigData, readAt);
     const ha = v.holder ? alive.of(v.holder) : null;
     const seen = !ha ? '' : ha.kind === 'fresh' ? `, seen ${L.agoText(alive.clock - ha.ts)}` : ha.kind === 'lost' ? ', no sign of life' : '';
+    const needs = [...v.needs.map((b) => b.job), ...ses.needs.map((s) => s.session)];
     const ro = clear($('r-readouts'));
     add(ro,
       readout('Rig now', v.holder ? v.holder.job : 'Free', v.holder ? L.pname(v.holder.project) + seen : (v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked'), !ha ? '' : ha.kind === 'lost' ? 'r-stop' : 'r-ok'),
       readout('Free from', v.freeAt > now + L.MIN ? L.hstr(v.freeAt) + ' hrs' : 'Now', v.freeAt > now + L.MIN ? L.dstr(v.freeAt) : 'No live bookings left', ''),
-      readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].job : 'Nothing waiting', v.needs.length ? 'r-need' : ''));
-    setCount('count-rig', v.shown.length, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}, ${v.needs.length} waiting on you`, v.needs.length > 0);
+      readout('Needs you', String(needs.length), needs[0] || 'Nothing waiting', needs.length ? 'r-need' : ''));
+    // The tab count adds the sessions that need Gary, so it never reads 0 while one does.
+    setCount('count-rig', v.shown.length + ses.needs.length, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}, ${v.needs.length} waiting on you`
+      + (ses.needs.length ? `; ${ses.needs.length} Claude session${ses.needs.length === 1 ? ' needs' : 's need'} you` : ''), needs.length > 0);
 
     const fresh = clear($('r-fresh'));
     const last = rigData && rigData.writer && rigData.writer.pushed_at ? L.t(rigData.writer.pushed_at) : NaN;
@@ -181,6 +214,7 @@
     });
 
     const note = clear($('r-note'));
+    const jobsQuiet = signals.quiet && v.shown.length > 0, sesQuiet = ses.quiet && ses.open.length > 0;
     if (rigData && (!Number.isFinite(last) || now - last > L.WRITER_QUIET)) {
       const n = el('div', 'note');
       add(n, el('span', 'stamp', 'Note'),
@@ -188,9 +222,11 @@
           ? `The rig has not sent the board for ${L.ago(now - last)}. What shows here may be out of date.`
           : 'The rig is not sending the board here yet. This tab fills once the rig writer is set up.'));
       add(note, n);
-    } else if (signals.quiet && v.shown.length) {
+    } else if (jobsQuiet || sesQuiet) {
+      const what = [jobsQuiet ? 'jobs' : '', sesQuiet ? 'Claude sessions' : ''].filter(Boolean).join(' and ');
+      const lastSign = Math.max(jobsQuiet ? signals.sent : 0, sesQuiet ? ses.sent : 0);
       add(note, add(el('div', 'note'), el('span', 'stamp', 'Note'),
-        el('p', null, `The rig last sent its alive signals ${L.dt(signals.sent)}. The PC may be asleep or offline, or the sender may have stopped, so the board can't tell which jobs are still open.`)));
+        el('p', null, `The rig last sent its alive signals ${L.dt(lastSign)}. The PC may be asleep or offline, or the sender may have stopped, so the board can't tell which ${what} are still open.`)));
     }
 
     const tbl = clear($('r-table'));
@@ -198,6 +234,7 @@
       add(tbl, rigTable(v.shown, v.clashes, now, alive),
         el('p', 'fresh', 'Last seen alive means the job was open then, not that it is getting anywhere. Unknown means it sends no signal, not that it has stopped.'));
     } else add(tbl, el('p', 'empty', rigData ? 'No live bookings.' : 'Loading.'));
+    drawSessions(ses, alive.clock);
     const wrap = $('r-done-wrap');
     wrap.hidden = !v.finished.length;
     $('r-done-sum').textContent = `Show finished (${v.finished.length})`;

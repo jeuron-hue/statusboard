@@ -16,7 +16,8 @@ Every minute:           pyw rig_push.py           (Task Scheduler; pyw shows no 
 Check by hand:          py rig_push.py --force --verbose
 
 Alive signals: after the booking push, the same run hands over to rig_alive.py (kept beside this
-file), which sends the job signals in E:\\rig-board\\alive to the Rig tab.
+file), which sends the job signals in E:\\rig-board\\alive and the Claude sessions in
+E:\\rig-board\\sessions to the Rig tab.
 
 News: after that, the same run hands over to rig_news.py (kept beside this file),
 which sends E:\\rig-board\\news.json to the News tab when it changes. A missing or broken
