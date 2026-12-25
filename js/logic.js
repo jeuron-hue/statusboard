@@ -13,11 +13,12 @@
 // Over 12 minutes old means no sign of life; no signal at all means unknown, never dead, because
 // some jobs run without the runner; and when the rig itself has stopped sending, no job is
 // called dead for it. A signal shows the job is open, not that it is getting anywhere.
-// Session rules (24/12/26): Claude sessions that run on the rig with no window are a list of their
-// own, never bookings, so they change neither Rig now, Free from nor the overlap check. The
-// 12 minute rule holds for the states with a process behind them (queued, running, waiting for
-// a job). One that waits on Gary or a chat may have none, so it is never called dead. The page
-// mirrors the rig's folder: ended sessions stay, below the open ones, until the rig drops them.
+// Session rules (24/12/26): Claude sessions that run on the rig with no window share the jobs'
+// table (25/12/26, see rigRows) but are never bookings, so they change neither Rig now, Free from
+// nor the overlap check. The 12 minute rule holds for the states with a process behind them
+// (queued, running, waiting for a job). One that waits on Gary or a chat may have none, so it is
+// never called dead. The page mirrors the rig's folder: an ended session, failed ones too, stays
+// under Show finished until the rig drops it.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -236,7 +237,23 @@
     const when = (s) => { const v = s.over && Number.isFinite(s.ended) ? s.ended : s.ts; return Number.isFinite(v) ? v : 0; };
     all.sort((a, b) => a.rank - b.rank || when(b) - when(a) || a.session.localeCompare(b.session));
     const open = all.filter((s) => !s.over);
-    return { open, ended: all.filter((s) => s.over), needs: open.filter((s) => s.state === 'needs_gary'), sent, quiet: set.quiet, signing: open.some((s) => s.kind) };
+    return { open, ended: all.filter((s) => s.over), needs: open.filter((s) => s.state === 'needs_gary'), sent, quiet: set.quiet };
+  }
+  // The Rig tab's one table, as rows of { b: booking } or { s: session }.
+  // open: sessions that need Gary, then the live bookings by start, each with the sessions that
+  // wait for it right under it, then the other open sessions.
+  // done: everything that has ended, bookings and sessions, failed or not, newest end first.
+  const waitsForJob = (s, b) => s.waitsFor === `${b.project}/${b.job}` || (s.waitsFor === b.job && s.project === b.project);
+  function rigRows(v, ses) {
+    const rest = new Set(ses.open);
+    const open = [];
+    const take = (list) => list.forEach((s) => { if (rest.delete(s)) open.push({ s }); });
+    take(ses.needs);
+    v.shown.forEach((b) => { open.push({ b }); take(ses.open.filter((s) => s.waitsFor && waitsForJob(s, b))); });
+    take(ses.open);
+    const endOf = (r) => { const e = r.b ? actualEnd(r.b) : Number.isFinite(r.s.ended) ? r.s.ended : r.s.ts; return Number.isFinite(e) ? e : 0; };
+    const done = [...v.finished.map((b) => ({ b })), ...ses.ended.map((s) => ({ s }))];
+    return { open, done: done.sort((a, b) => endOf(b) - endOf(a)), failed: ses.ended.filter((s) => s.state === 'failed').length };
   }
   const agoText = (ms) => (ms < MIN ? 'just now' : `${ago(ms)} ago`);
   // Free space on the rig's D: and E: drives (note B, agreed 16/12/26): the rig sends GB with one
@@ -449,7 +466,7 @@
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
-    bookings, status, live, actualEnd, span, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, sessionsView, agoText, pname, pidx,
+    bookings, status, live, actualEnd, span, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, sessionsView, rigRows, agoText, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,

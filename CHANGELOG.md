@@ -2,6 +2,15 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.9.2, 25/12/26 1445 hrs
+- Rig tab: jobs and Claude sessions are in one table, and the separate Claude sessions table is gone. A session's row is tinted and tagged "Claude session".
+- Everything the two tables showed is still there. A session's step sits under its name, what it waits for and what to open next under its status, and its progress under Last seen alive, as for jobs. An ended session's progress sits under its step.
+- Sessions that have ended, failed ones too, fold away with finished jobs under Show finished, newest end first. The line counts both and says how many sessions failed.
+- In the open table a session that needs you comes first, and one that waits for a job sits right under that job.
+- The number on the Rig tab is now the rows of the open table: live bookings and open sessions. Rig now, Free from and the overlap check are still about bookings only.
+- One line under the table explains Last seen alive for both.
+- Tests that every field of both kinds of row shows, open and finished.
+
 ## v0.9.1, 25/12/26 1353 hrs
 - Rig tab: Claude sessions are now a table in the same format as the rig jobs, in place of the cards. Open sessions come first, ended ones below them. On a phone it stacks into labelled rows, as the jobs table does.
 - Columns: Project, Session, Step (with progress under it), Start, Actual end, Status, Last seen alive, Waits for, Open next and Needs you. Nothing the cards showed is dropped.

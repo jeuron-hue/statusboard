@@ -214,6 +214,20 @@ test('claude sessions: order, signs of life, endings', () => {
   assert.equal(view([ses('x'.repeat(90), 'running', -1, { next: 'y'.repeat(200) })]).open[0].next.length, 120);
 });
 
+test('one table: a session sits under the job it waits for; all that ended folds, newest end first', () => {
+  const ses = (session, state, h, over) => ({ project: 'localllm', session, state, ts: iso(h), ...over });
+  const v = L.rigView(RIG, NOW);
+  const rows = (sessions) => L.rigRows(v, L.sessionsView({ sessions, writer: { sessions_at: iso(0) } }, NOW));
+  const names = (list) => list.map((r) => (r.b ? r.b.job : r.s.session));
+  const r = rows([ses('run', 'running', 0), ses('by-key', 'waiting_job', 0, { waits_for: 'worldsim/gate-rerun' }), ses('by-name', 'waiting_job', 0, { waits_for: 'chest-b02' }),
+    ses('other-project', 'waiting_job', 0, { waits_for: 'gate-rerun' }), ses('gary', 'needs_gary', -9, { waits_for: 'localllm/chest-b02' }),
+    ses('broke', 'failed', -2, { ended: iso(-2) }), ses('done', 'finished', -10, { ended: iso(-10) }), ses('no-end', 'finished', -0.5)]);
+  assert.deepEqual(names(r.open), ['gary', 'lost', 'gate-rerun', 'by-key', 'chest-b02', 'by-name', 'run', 'other-project']);
+  assert.deepEqual(names(r.done), ['no-end', 'dropped', 'broke', 'done', 'old-job']);
+  assert.equal(r.failed, 1);
+  assert.deepEqual(names(rows([]).open), ['lost', 'gate-rerun', 'chest-b02']);
+});
+
 test('news: newest run, stale before today in Singapore, cleaned strings and links', () => {
   // NOW is 15/12/26 2000 hrs Singapore
   const res = { latest: { run_date: '2026-12-15', received_at: iso(-12), data: {
