@@ -305,10 +305,43 @@ test('Rig tab: failures show, jobs by exit code and sessions that started again'
     d.getElementById('tab-rig').click();
     const rows = (id) => [...d.querySelectorAll(`#${id} tbody tr`)].map((tr) => [text(tr.querySelector('.job')), text(tr.querySelector('td[data-l="Status"]'))]);
     assert.deepEqual(rows('r-table'), [['RT-1', 'Running']]);
-    assert.deepEqual(rows('r-done'), [['rt1-check', 'Failed Exit code 1'], ['RT-1', 'Failed Open next: The chat reads the log.'], ['fine', 'Done'], ['no-code', 'Done']]);
+    assert.deepEqual(rows('r-done'), [['rt1-check', 'Failed Exit code 1'], ['RT-1', 'Failed Note: The chat reads the log.'], ['fine', 'Done'], ['no-code', 'Done']]);
     assert.equal(text(d.getElementById('r-done-sum')), 'Show finished (4, 2 failed)');
     assert.ok(d.querySelector('#r-done .st.s-failed'));
     assert.equal(text(d.getElementById('count-rig')), '1'); // a failure is not something open
+  });
+});
+
+test('Rig tab: a failed session stays in view and needs Gary until it is dealt with', () => {
+  const now = Date.now();
+  const at = (h) => new Date(now + h * H).toISOString();
+  const data = sampleData(now);
+  const failed = { project: 'localllm', session: 'RT-1', step: '3', state: 'failed', started: at(-4), ts: at(-2), ended: at(-2), progress: '2 of 6 checks', waits_for: 'localllm/rt1-fit', next: 'The chat reads the log.', open: true };
+  data.rig = { now: at(0), writer: { pushed_at: at(0), alive_at: at(0), sessions_at: at(0) }, alive: [], lines: [], sessions: [failed] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const row = (id) => Object.fromEntries([...d.querySelectorAll(`#${id} tbody td`)].map((td) => [td.dataset.l, text(td)]));
+    const r = row('r-table');
+    assert.equal(r.Session, 'RT-1 Claude session Step 3');
+    assert.equal(r.Status, 'Failed Waited for localllm/rt1-fit Note: The chat reads the log.');
+    assert.match(r['Actual end'], /^\d\d\/\d\d\/\d\d ?\d{4} hrs$/);
+    assert.match(r['Last seen'], /^Updated .* hrs ?2 of 6 checks$/);
+    assert.equal(r['Needs you'], 'Yes');
+    assert.equal(d.getElementById('r-done-wrap').hidden, true); // one failure, one row
+    assert.match(text(d.getElementById('r-readouts')), /Needs you 1 RT-1$/);
+    const c = d.getElementById('count-rig');
+    assert.equal(c.className, 'count'); // the colour of something that needs Gary
+    assert.equal(c.title, '0 live bookings, 1 Claude session, 1 waiting on you');
+
+    // dealt with, or a database without the flag: folded, nothing asked
+    data.rig.sessions = [{ ...failed, open: undefined }];
+    d.querySelector('#r-fresh button').click();
+    await settle();
+    assert.equal(text(d.getElementById('r-table')), 'No live bookings or sessions.');
+    assert.equal(row('r-done')['Needs you'], 'No');
+    assert.equal(row('r-done').Session, 'RT-1 Claude session Step 3 2 of 6 checks');
+    assert.equal(text(d.getElementById('r-done-sum')), 'Show finished (1, 1 failed)');
+    assert.match(text(d.getElementById('r-readouts')), /Needs you 0 Nothing waiting$/);
   });
 });
 
@@ -336,7 +369,7 @@ test('Rig tab: the one table drops no field of a job or a session, open or finis
     assert.deepEqual(done.map((tr) => text(tr.querySelector('.job'))), ['RT-0', 'old-fit']); // newest end first
     has(open[0], ['World Sim', 'fit', 'gpu, fence', show(-5), show(-3), show(4), 'Not yet', 'Running', '3 min ago', '1 of 10', '4 h', 'No', `Approved ${show(-4.5)}`]);
     has(open[1], ['Local LLM', 'RT-1', 'Claude session', 'Step 3', show(-4), 'Not yet', 'Waiting for a job', 'Waits for worldsim/fit', 'Open next: Read the fit', '6 min ago', '2 of 6 checks', 'No']);
-    has(done[0], ['Local LLM', 'RT-0', 'Claude session', 'Step 7', show(-9), show(-6), 'Failed', 'Waited for worldsim/old-fit', 'Open next: The chat reads the log', `Last seen ${show(-7)}`, '4 of 6 checks', 'No']);
+    has(done[0], ['Local LLM', 'RT-0', 'Claude session', 'Step 7', show(-9), show(-6), 'Failed', 'Waited for worldsim/old-fit', 'Note: The chat reads the log', `Last seen ${show(-7)}`, '4 of 6 checks', 'No']);
     has(done[1], ['World Sim', 'old-fit', 'gpu, fence', show(-30), show(-28), show(-21), show(-22.5), 'Done', 'No', `Approved ${show(-29.5)}`]);
     // every cell a phone shows as its own line says what it is
     [...open, ...done].forEach((tr) => tr.querySelectorAll('td').forEach((td) => assert.ok(td.dataset.l)));

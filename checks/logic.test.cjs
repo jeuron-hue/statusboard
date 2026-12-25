@@ -231,6 +231,27 @@ test('claude sessions: order, signs of life, endings', () => {
   assert.equal(view([ses('x'.repeat(90), 'running', -1, { next: 'y'.repeat(200) })]).open[0].next.length, 120);
 });
 
+test('a failed session needs Gary while the rig still sends it, then folds', () => {
+  const s = (session, state, h, over) => ({ project: 'localllm', session, state, ts: iso(h), ...(state === 'failed' ? { ended: iso(h) } : {}), ...over });
+  const v = L.rigView(RIG, NOW);
+  const view = (sessions, sent = 0) => { const ses = L.sessionsView({ sessions, writer: { sessions_at: iso(sent) } }, NOW); return { ses, r: L.rigRows(v, ses) }; };
+  const sessions = (list) => list.filter((x) => x.s).map((x) => [x.s.session, x.s.state, x.s.needs]);
+  let x = view([s('RT-1', 'failed', -9), s('RT-1', 'failed', -2, { open: true }), s('run', 'running', 0), s('ask', 'needs_gary', -3)]);
+  assert.deepEqual(sessions(x.r.open), [['RT-1', 'failed', true], ['ask', 'needs_gary', true], ['run', 'running', false]]);
+  assert.equal(x.r.open[0].s.ended, NOW - 2 * L.HOUR); // the newest attempt, not the old one
+  assert.deepEqual(sessions(x.r.done), [['RT-1', 'failed', false]]);
+  assert.equal(x.r.failed, 1); // the line counts what is folded under it
+  assert.deepEqual(x.ses.needs.map((n) => n.session), ['RT-1', 'ask']);
+  // the rig stopped sending hours ago: that is not dealt with
+  assert.equal(view([s('RT-1', 'failed', -9, { open: true })], -8).ses.needs.length, 1);
+  // it runs again: both failures are old
+  x = view([s('RT-1', 'failed', -9), s('RT-1', 'failed', -2), s('RT-1', 'running', 0)]);
+  assert.deepEqual([sessions(x.r.open), x.ses.needs.length, x.r.failed], [[['RT-1', 'running', false]], 0, 2]);
+  // only a failure can carry the flag, and only as a real true
+  x = view([s('done', 'finished', -1, { open: true }), s('odd', 'failed', -1, { open: 'yes' })]);
+  assert.deepEqual([sessions(x.r.open), x.ses.needs.length], [[], 0]);
+});
+
 test('one table: a session sits under the job it waits for; all that ended folds, newest end first', () => {
   const ses = (session, state, h, over) => ({ project: 'localllm', session, state, ts: iso(h), ...over });
   const v = L.rigView(RIG, NOW);
