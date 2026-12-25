@@ -21,7 +21,9 @@
 // (queued, running, waiting for a job). One that waits on Gary or a chat may have none, so it is
 // never called dead. A finished session stays under Show finished until the rig drops its file. A
 // failed attempt stays 8 days, also when the session starts again under the same name, so one
-// session can have several rows (the database keeps them, migration 0009).
+// session can have several rows (the database keeps them, migration 0009). A failure the rig still
+// sends (open, migration 0010) is not dealt with: it stays in the open table and needs Gary until
+// the session runs again or the rig drops its file. Then it folds with the rest.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -220,6 +222,7 @@
   }
   // Claude sessions as board_rig returns them, at the moment they were read by the server's clock.
   // open: still going or waiting, those that need Gary first, then those with no sign of life.
+  // A failure not dealt with is open and needs Gary too.
   // ended: finished and failed, newest end first. kind is fresh, lost or quiet as in aliveOf, or
   // '' for a state that has no process to sign for it.
   function sessionsView(data, at) {
@@ -231,21 +234,22 @@
       const ts = t(s.ts);
       const [word, signs, rank] = SESSION[s.state];
       const kind = signs && Number.isFinite(ts) ? signKind(ts, set) : '';
+      const stuck = s.state === 'failed' && s.open === true;
       all.push({
         project: str(s.project, 40) || '?', session: str(s.session, 60) || '?', step: str(s.step, 60), state: s.state, word, kind, ts,
-        started: t(s.started), ended: t(s.ended), over: s.state === 'finished' || s.state === 'failed',
-        progress: str(s.progress, 60), waitsFor: str(s.waits_for, 120), next: str(s.next, 120), rank: kind === 'lost' ? 1 : rank,
+        started: t(s.started), ended: t(s.ended), over: s.state === 'finished' || s.state === 'failed', needs: s.state === 'needs_gary' || stuck,
+        progress: str(s.progress, 60), waitsFor: str(s.waits_for, 120), next: str(s.next, 120), rank: stuck ? 0 : kind === 'lost' ? 1 : rank,
       });
     });
     const when = (s) => { const v = s.over && Number.isFinite(s.ended) ? s.ended : s.ts; return Number.isFinite(v) ? v : 0; };
     all.sort((a, b) => a.rank - b.rank || when(b) - when(a) || a.session.localeCompare(b.session));
-    const open = all.filter((s) => !s.over);
-    return { open, ended: all.filter((s) => s.over), needs: open.filter((s) => s.state === 'needs_gary'), sent, quiet: set.quiet };
+    const open = all.filter((s) => !s.over || s.needs);
+    return { open, ended: all.filter((s) => s.over && !s.needs), needs: open.filter((s) => s.needs), sent, quiet: set.quiet };
   }
   // The Rig tab's one table, as rows of { b: booking } or { s: session }.
   // open: sessions that need Gary, then the live bookings by start, each with the sessions that
   // wait for it right under it, then the other open sessions.
-  // done: everything that has ended, bookings and sessions, failed or not, newest end first.
+  // done: everything else that has ended, bookings and sessions, failed or not, newest end first.
   const waitsForJob = (s, b) => s.waitsFor === `${b.project}/${b.job}` || (s.waitsFor === b.job && s.project === b.project);
   function rigRows(v, ses) {
     const rest = new Set(ses.open);

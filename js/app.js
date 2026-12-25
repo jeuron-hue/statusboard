@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.9.3';
+  const APP_VERSION = '0.9.4';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -163,11 +163,11 @@
     else if (!hasEnd) add(end, el('span', 'muted', 'Not given'));
     const st = cell('Status', el('span', 'st s-' + SESSION_CHIP[s.state], s.word));
     line(st, s.waitsFor && `${s.over ? 'Waited' : 'Waits'} for ${s.waitsFor}`);
-    line(st, s.next && `Open next: ${s.next}`);
+    line(st, s.next && `${s.state === 'failed' ? 'Note' : 'Open next'}: ${s.next}`);
     // The finished table has no Last seen column, so an ended session's progress goes under its
     // step, and its last sign of life under its status when that is not the time it ended.
-    if (s.over) line(name, s.progress);
-    if (s.over && Number.isFinite(s.ts) && !(hasEnd && Math.abs(s.ended - s.ts) < L.MIN)) line(st, `Last seen ${L.dt(s.ts)}`);
+    if (!alive) line(name, s.progress);
+    if (!alive && Number.isFinite(s.ts) && !(hasEnd && Math.abs(s.ended - s.ts) < L.MIN)) line(st, `Last seen ${L.dt(s.ts)}`);
     name.className = 'words'; st.className = 'words wide';
     // A state with no process to sign for it only says when it last changed.
     let seen = null;
@@ -177,7 +177,7 @@
       projectCell(s.project), name, cell('Holds'), cell('Booked at'),
       timeCell('Started', s.started),
       cell('Expected end'), end, st, seen, cell('Free in'),
-      cell('Needs you', s.state === 'needs_gary' ? add(el('span', 'needs ask'), el('b', null, 'Yes')) : el('span', 'needs muted', 'No')));
+      cell('Needs you', s.needs ? add(el('span', 'needs ask'), el('b', null, 'Yes')) : el('span', 'needs muted', 'No')));
   }
   function drawRig() {
     const now = Date.now();

@@ -2,6 +2,12 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.9.4, 25/12/26 1601 hrs
+- Rig tab: a Claude session that failed stays in the open table, reads Failed and says Yes under Needs you, until it runs again or Local LLM's side clears it. It counts in the Needs you box and in the Rig tab's colour and number. After that it folds under Show finished with the older failures.
+- A failed session's small text starts with "Note" instead of "Open next", since it says what happened. Finished sessions keep "Open next".
+- Failed jobs stay as they were: under Show finished, with nothing asked of you.
+- Database record: supabase/migrations 0010 (public.board_rig marks the failures that are still open; no stored data changes). Until it is applied, failed sessions fold away as before.
+
 ## v0.9.3, 25/12/26 1459 hrs
 - Rig tab: a Claude session that failed keeps its own row under Show finished, also after it starts again under the same name. Two failures of one session are two rows. Each stays 8 days, as finished jobs do.
 - A rig job that ended with an error now reads Failed, in red, with its exit code under it. Before, every ended job read Done. A job whose exit code the rig didn't give still reads Done.
