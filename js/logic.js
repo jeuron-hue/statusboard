@@ -40,7 +40,7 @@
 
   // Claude sessions on the rig: words, whether a process should be signing, place in the list.
   const SESSION = {
-    needs_gary: ['Needs you', false, 0], running: ['Running', true, 2], waiting_job: ['Waiting for a job', true, 3],
+    needs_gary: ['Waiting for you', false, 0], running: ['Running', true, 2], waiting_job: ['Waiting for a job', true, 3],
     waiting_chat: ['Waiting for a chat', false, 4], queued: ['Queued', true, 5], failed: ['Failed', false, 6], finished: ['Finished', false, 6],
   };
 

@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.9.0';
+  const APP_VERSION = '0.9.1';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -148,34 +148,47 @@
     });
     return add(tbl, body);
   }
-  // Claude sessions that run on the rig with no window. Every string is drawn as text, never a
-  // link: "next" is written by a session on the rig, not by this app.
-  function sessionCard(s, clock) {
-    const tone = s.kind === 'lost' || s.state === 'failed' ? 'fail' : s.kind === 'quiet' ? 'watch' : s.state;
-    const card = el('article', 'row ses ses-' + tone);
-    const tag = s.kind === 'lost' ? 'No sign of life' : s.kind === 'quiet' ? 'Rig not sending' : s.word;
-    add(card, add(el('div', 'top'), el('span', 'name', s.session), el('span', 'tag ses-tag', tag)));
-    add(card, add(el('p', 'detail'), el('span', 'ptag p' + L.pidx(s.project), L.pname(s.project)), s.step ? document.createTextNode(' ' + s.step) : null));
-    if (s.over) add(card, el('p', 'next ses-end', Number.isFinite(s.ended) ? `Ended ${L.dt(s.ended)}` : 'Ended, time not given'));
-    else if (s.kind === 'lost' || s.kind === 'quiet') add(card, el('p', 'next ses-end', `Last seen ${L.dt(s.ts)}, state then: ${s.word.toLowerCase()}`));
-    if (s.next) add(card, el('p', 'next', `Open next: ${s.next}`));
-    if (s.waitsFor && !s.over) add(card, el('p', 'detail', `Waits for ${s.waitsFor}`));
-    if (s.progress) add(card, el('p', 'detail', s.progress));
-    const meta = el('div', 'meta');
-    if (Number.isFinite(s.started)) add(meta, el('span', null, `Started ${L.dt(s.started)}`));
-    if (s.kind === 'fresh') add(meta, el('span', 'al a-fresh', `Seen ${L.agoText(clock - s.ts)}`));
-    else if (!s.kind && !(s.over && Number.isFinite(s.ended)) && Number.isFinite(s.ts)) add(meta, el('span', null, `Updated ${L.dt(s.ts)}`));
-    return add(card, meta);
+  // Claude sessions that run on the rig with no window, in the same table format as the jobs
+  // (Gary's pick, 25/12/26): open ones first, ended ones below them. Every string is drawn as
+  // text, never a link: "next" is written by a session on the rig, not by this app.
+  const SESSION_CHIP = { needs_gary: 'booked', queued: 'booked', waiting_job: 'booked', waiting_chat: 'booked', running: 'running', finished: 'done', failed: 'stale' };
+  function sessionTable(list, clock) {
+    const tbl = el('table', 'stack ses');
+    add(tbl, add(el('thead'), add(el('tr'), ...['Project', 'Session', 'Step', 'Start', 'Actual end', 'Status', 'Last seen alive', 'Waits for', 'Open next', 'Needs you'].map((h) => el('th', null, h)))));
+    const body = el('tbody');
+    list.forEach((s) => {
+      const end = timeCell('Actual end', s.over ? s.ended : NaN);
+      if (!s.over) add(end, el('span', 'muted', 'Not yet'));
+      else if (!Number.isFinite(s.ended)) add(end, el('span', 'muted', 'Not given'));
+      // A state with no process to sign for it only says when it last changed. An ended session
+      // needs neither: its end says it.
+      let seen = cell('Last seen');
+      if (s.kind) seen = aliveCell({ kind: s.kind, ts: s.ts }, clock);
+      else if (!(s.over && Number.isFinite(s.ended)) && Number.isFinite(s.ts)) { seen.className = 'alive'; add(seen, el('small', null, `Updated ${L.dt(s.ts)}`)); }
+      const words = (label, cls, v) => { const td = v ? cell(label, el('span', null, v)) : cell(label); td.className = cls; return td; };
+      const step = words('Step', 'words', s.step);
+      if (s.progress) add(step, el('small', null, s.progress));
+      add(body, add(el('tr'),
+        cell('Project', el('span', 'ptag p' + L.pidx(s.project), L.pname(s.project))),
+        words('Session', 'words job', s.session),
+        step,
+        timeCell('Start', s.started),
+        end,
+        cell('Status', el('span', 'st s-' + SESSION_CHIP[s.state], s.word)),
+        seen,
+        words('Waits for', 'words', s.over ? '' : s.waitsFor),
+        words('Open next', 'words wide', s.next),
+        cell('Needs you', s.state === 'needs_gary' ? add(el('span', 'needs ask'), el('b', null, 'Yes')) : el('span', 'needs muted', 'No'))));
+    });
+    return add(tbl, body);
   }
   function drawSessions(v, clock) {
     const box = clear($('r-sessions'));
-    box.hidden = !v.open.length && !v.ended.length;
+    const list = [...v.open, ...v.ended];
+    box.hidden = !list.length;
     if (box.hidden) return;
-    add(box, el('h2', null, 'Claude sessions'));
-    const list = (items) => { const d = el('div', 'list'); items.forEach((s) => add(d, sessionCard(s, clock))); return d; };
-    if (v.open.length) add(box, list(v.open));
-    if (v.signing) add(box, el('p', 'fresh', 'Seen means the session was open then, not that it is getting anywhere.'));
-    if (v.ended.length) add(box, el('h3', 'ses-h', `Ended (${v.ended.length})`), list(v.ended));
+    add(box, el('h2', null, 'Claude sessions'), sessionTable(list, clock));
+    if (v.signing) add(box, el('p', 'fresh', 'Last seen alive means the session was open then, not that it is getting anywhere.'));
   }
   function drawRig() {
     const now = Date.now();
@@ -391,7 +404,7 @@
       g.members.forEach((m) => add(box, relayCard(m, clock)));
       add(cols, box);
     });
-    add(map, cols, el('p', 'fresh', 'The relay clears messages after 14 days at most, sooner once read. "None kept" means no message is left to date it by, not that it was never used.'));
+    add(map, cols, el('p', 'fresh', 'The relay clears a message 7 days after it is read, or when it expires, normally after 14 days, if nobody reads it. "None kept" means no message is left to date it by, not that it was never used.'));
   }
   $('y-find').addEventListener('input', () => drawRelay());
 

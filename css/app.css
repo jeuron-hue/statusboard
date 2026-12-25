@@ -134,18 +134,12 @@ td.t small{display:block;color:var(--ink-muted);font-size:11px}
 .al.a-quiet{color:var(--watch)}
 .al.a-unknown{color:var(--ink-muted)}
 td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px;overflow-wrap:anywhere}
-/* Claude sessions: one card each; edge and tag in the state's colour, the whole card tinted when it needs Gary */
+/* Claude sessions: the jobs table's format; free text from the rig wraps anywhere, so one long word can't push the table off the page */
 #r-sessions{margin-top:20px}
-.ses{--c:var(--need)}
-.ses-queued,.ses-waiting_job,.ses-waiting_chat{--c:var(--block)}
-.ses-finished{--c:var(--ok)}
-.ses-watch{--c:var(--watch)}
-.ses-fail{--c:var(--fail)}
-.row.ses{border-left-color:var(--c)}
-.row.ses-needs_gary{border-color:var(--need);background:linear-gradient(var(--need-soft),var(--need-soft)),var(--paper-raised)}
-.ses-tag{background:var(--c);color:var(--on-state)}
-.ses-end{font-weight:600}
-.ses .name,.ses .next,.ses .detail{overflow-wrap:anywhere}
+.words{overflow-wrap:anywhere}
+.words small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px}
+.ses .words{min-width:6em}
+.ses .wide{min-width:12em}
 .ses-h{font-size:15px;line-height:20px;font-weight:600;margin:16px 0 0;color:var(--ink-muted)}
 /* eleven columns need about 1000 px, so the table stacks into labelled rows on anything narrower */
 @media(max-width:1079px){
@@ -155,6 +149,7 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
   .stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:7.5em;white-space:normal}
   .stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--ink-muted);font-family:var(--font-sans);font-size:12px}
   .stack td:empty{display:none}
+  .ses .words{min-width:0}
   td.t small{display:inline;margin-right:6px}
 }
 
