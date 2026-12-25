@@ -63,6 +63,26 @@ class Read(unittest.TestCase):
         self.assertEqual(bad, 3)
         self.assertEqual(lines, [{'project': 'a', 'job': 'j', 'event': 'claim', 'ts': '2026-12-15T15:21:30+08:00', 'holds': ['gpu']}])
 
+    def test_exit_code_goes_along(self):
+        base = {'project': 'a', 'event': 'end', 'ts': dt.datetime.now(dt.timezone.utc).isoformat()}
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, 'claims.jsonl')
+            with open(p, 'w', encoding='utf-8') as f:
+                for job, rc in (('ok', {'rc': 0}), ('bad', {'rc': 1}), ('none', {'rc': None}), ('old', {})):
+                    f.write(json.dumps(dict(base, job=job, **rc)) + '\n')
+            lines, bad = rp.read_claims(p)
+            self.assertEqual(bad, 0)
+            self.assertEqual([(x['job'], x.get('rc', 'no rc')) for x in lines], [('ok', 0), ('bad', 1), ('none', 'no rc'), ('old', 'no rc')])
+            with open(os.path.join(d, 'rig-token.txt'), 'w') as f:
+                f.write('t' * 43)
+            out, sys.stdout = sys.stdout, io.StringIO()
+            try:
+                self.assertEqual(rp.main(['--claims', p, '--home', d, '--force', '--dry-run']), 0)
+                shown = json.loads(sys.stdout.getvalue())
+            finally:
+                sys.stdout = out
+        self.assertEqual((shown['ends'], shown['ends_with_rc'], shown['failed']), (4, 2, ['a/bad rc 1']))
+
     def test_fingerprint_is_sha256_hex(self):
         self.assertEqual(rp.fingerprint('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
 

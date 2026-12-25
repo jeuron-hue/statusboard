@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.9.2';
+  const APP_VERSION = '0.9.3';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -123,6 +123,7 @@
     if (L.live(b.status)) add(actual, el('span', 'muted', 'Not yet'));
     else if (b.status === 'cancelled') add(actual, document.createTextNode(' '), el('small', null, 'cancelled'));
     const st = cell('Status', el('span', 'st s-' + b.status, L.STATUS_WORD[b.status]));
+    if (b.status === 'failed') { st.className = 'words'; add(st, el('small', null, `Exit code ${b.rc}`)); }
     clashes.filter((c) => c.a === b || c.b === b).forEach((c) => {
       const other = c.a === b ? c.b : c.a;
       add(st, el('span', 'warn', `Overlaps ${other.job}`));

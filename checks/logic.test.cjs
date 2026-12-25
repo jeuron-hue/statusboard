@@ -189,6 +189,23 @@ test('last seen alive: fresh, lost, rig not sending, unknown', () => {
   assert.equal(L.agoText(5 * L.MIN), '5 min ago');
 });
 
+test('a job that ended with an error reads Failed, and counts with the failed sessions', () => {
+  const job = (name, end) => [{ project: 'localllm', job: name, event: 'claim', ts: iso(-9), eta_end: iso(1) }, { project: 'localllm', job: name, event: 'start', ts: iso(-9) },
+    { project: 'localllm', job: name, event: 'end', ts: iso(-5), ...end }];
+  const v = L.rigView([...job('ok', { rc: 0 }), ...job('no-rc', {}), ...job('null-rc', { rc: null }), ...job('text-rc', { rc: '1' }), ...job('bad', { rc: 1 }), ...job('killed', { rc: 3221225786 }), ...job('minus', { rc: -1 }),
+    // the same name again: the failed run keeps its own row
+    ...job('twice', { rc: 2 }), { project: 'localllm', job: 'twice', event: 'claim', ts: iso(-4), eta_end: iso(3) }, { project: 'localllm', job: 'twice', event: 'start', ts: iso(-4) }], NOW);
+  const st = Object.fromEntries(v.finished.map((b) => [b.job, b.status]));
+  assert.deepEqual(st, { ok: 'done', 'no-rc': 'done', 'null-rc': 'done', 'text-rc': 'done', bad: 'failed', killed: 'failed', minus: 'failed', twice: 'failed' });
+  assert.deepEqual(v.shown.map((b) => [b.job, b.status, b.rc]), [['twice', 'running', undefined]]);
+  const s = (over) => ({ project: 'localllm', session: 'RT-1', ts: iso(-3), ...over });
+  const r = L.rigRows(v, L.sessionsView({ sessions: [s({ state: 'failed', ended: iso(-3) }), s({ state: 'failed', ended: iso(-2), ts: iso(-2) }), s({ state: 'running', ts: iso(0) })], writer: { sessions_at: iso(0) } }, NOW));
+  assert.equal(r.failed, 6);
+  assert.equal(r.done.length, 10);
+  assert.deepEqual(r.done.slice(0, 2).map((x) => [x.s.session, x.s.ended]), [['RT-1', NOW - 2 * L.HOUR], ['RT-1', NOW - 3 * L.HOUR]]);
+  assert.deepEqual(r.open.map((x) => (x.b ? x.b.job : x.s.session)), ['twice', 'RT-1']);
+});
+
 test('claude sessions: order, signs of life, endings', () => {
   const m = (min) => new Date(NOW + min * L.MIN).toISOString();
   const ses = (session, state, min, over) => ({ project: 'localllm', session, state, ts: m(min), ...over });

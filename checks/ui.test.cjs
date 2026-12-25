@@ -291,6 +291,27 @@ test('Rig tab: Claude sessions in each state, in the jobs table', () => {
   });
 });
 
+// Gary, 25/12/26: "isnt there a failed job a couple hours ago?"
+test('Rig tab: failures show, jobs by exit code and sessions that started again', () => {
+  const now = Date.now();
+  const at = (h) => new Date(now + h * H).toISOString();
+  const data = sampleData(now);
+  const job = (name, h, end) => [{ project: 'localllm', job: name, event: 'start', ts: at(h - 1), eta_end: at(h + 1), holds: ['gpu'] }, { project: 'localllm', job: name, event: 'end', ts: at(h), ...end }];
+  const ses = (over) => ({ project: 'localllm', session: 'RT-1', started: at(-4), ...over });
+  data.rig = { now: at(0), writer: { pushed_at: at(0), alive_at: at(0), sessions_at: at(0) }, alive: [],
+    lines: [...job('rt1-check', -2, { rc: 1 }), ...job('fine', -3, { rc: 0 }), ...job('no-code', -5, {})],
+    sessions: [ses({ step: '1', state: 'failed', ts: at(-2.5), ended: at(-2.5), next: 'The chat reads the log.' }), ses({ step: '3', state: 'running', ts: at(0) })] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const rows = (id) => [...d.querySelectorAll(`#${id} tbody tr`)].map((tr) => [text(tr.querySelector('.job')), text(tr.querySelector('td[data-l="Status"]'))]);
+    assert.deepEqual(rows('r-table'), [['RT-1', 'Running']]);
+    assert.deepEqual(rows('r-done'), [['rt1-check', 'Failed Exit code 1'], ['RT-1', 'Failed Open next: The chat reads the log.'], ['fine', 'Done'], ['no-code', 'Done']]);
+    assert.equal(text(d.getElementById('r-done-sum')), 'Show finished (4, 2 failed)');
+    assert.ok(d.querySelector('#r-done .st.s-failed'));
+    assert.equal(text(d.getElementById('count-rig')), '1'); // a failure is not something open
+  });
+});
+
 // Gary, 25/12/26: keep all the information from the two tables in the combined one.
 test('Rig tab: the one table drops no field of a job or a session, open or finished', () => {
   const now = Date.now();
