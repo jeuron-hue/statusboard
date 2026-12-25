@@ -134,12 +134,12 @@ td.t small{display:block;color:var(--ink-muted);font-size:11px}
 .al.a-quiet{color:var(--watch)}
 .al.a-unknown{color:var(--ink-muted)}
 td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px;overflow-wrap:anywhere}
-/* Claude sessions: the jobs table's format; free text from the rig wraps anywhere, so one long word can't push the table off the page */
-#r-sessions{margin-top:20px}
-.words{overflow-wrap:anywhere}
+/* a Claude session's row in the jobs table: tinted, with a tag by its name; free text from the rig wraps anywhere, so one long word can't push the table off the page */
+.ses td{background:var(--idle-soft)}
+.kind{display:block;width:fit-content;margin:2px 0;font-size:11px;line-height:16px;padding:0 6px;border:1px solid var(--line-strong);border-radius:4px;white-space:nowrap}
+.words{overflow-wrap:anywhere;min-width:7em}
+.wide{min-width:12em}
 .words small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px}
-.ses .words{min-width:6em}
-.ses .wide{min-width:12em}
 .ses-h{font-size:15px;line-height:20px;font-weight:600;margin:16px 0 0;color:var(--ink-muted)}
 /* eleven columns need about 1000 px, so the table stacks into labelled rows on anything narrower */
 @media(max-width:1079px){
@@ -149,7 +149,8 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
   .stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:7.5em;white-space:normal}
   .stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--ink-muted);font-family:var(--font-sans);font-size:12px}
   .stack td:empty{display:none}
-  .ses .words{min-width:0}
+  .stack .words{min-width:0}
+  .stack .ses{background:var(--idle-soft)}
   td.t small{display:inline;margin-right:6px}
 }
 

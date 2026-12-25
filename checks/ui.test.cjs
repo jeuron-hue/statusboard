@@ -154,7 +154,7 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
   assert.match(text(d.getElementById('r-disks')), /^D: free not read Not sent yet E: free not read Not sent yet$/);
   // headings in the order the rig page uses
   assert.deepEqual([...d.querySelectorAll('#r-table th')].map(text),
-    ['Project', 'Job', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Last seen alive', 'Free in', 'Needs you']);
+    ['Project', 'Job or session', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Last seen alive', 'Free in', 'Needs you']);
   // a live job shows its expected end and has no actual end yet
   const col = (tr, l) => [...tr.querySelectorAll('td')].find((td) => td.dataset.l === l);
   trs.forEach((tr) => {
@@ -221,7 +221,7 @@ test('Rig tab: last seen alive in each state', () => {
   });
 });
 
-test('Rig tab: Claude sessions in each state', () => {
+test('Rig tab: Claude sessions in each state, in the jobs table', () => {
   const now = Date.now();
   const m = (min) => new Date(now + min * 60e3).toISOString();
   const data = sampleData(now);
@@ -233,39 +233,39 @@ test('Rig tab: Claude sessions in each state', () => {
     ses('h-you', 'needs_gary', -500, { next: '<a href="https://evil.example">https://evil.example</a>' })] };
   return page({ signedIn: true, data }, async ({ d }) => {
     d.getElementById('tab-rig').click();
-    const box = d.getElementById('r-sessions');
-    assert.equal(box.hidden, false);
-    assert.deepEqual([...box.querySelectorAll('th')].map(text),
-      ['Project', 'Session', 'Step', 'Start', 'Actual end', 'Status', 'Last seen alive', 'Waits for', 'Open next', 'Needs you']);
-    // one table in the jobs table's format, stacking on a phone by the label each cell carries
-    assert.equal(box.querySelectorAll('table.stack').length, 1);
-    assert.equal(box.querySelectorAll('article').length, 0);
-    const T = '\\d\\d/\\d\\d/\\d\\d \\d{4} hrs';
-    const rows = () => [...box.querySelectorAll('tbody tr')].map((tr) => Object.fromEntries([...tr.querySelectorAll('td')].map((td) => [td.dataset.l, text(td)])));
+    const T = '\\d\\d/\\d\\d/\\d\\d \\d{4} hrs', tag = 'Claude session Step P2-S15';
+    const rows = (id) => [...d.querySelectorAll(`#${id} tbody tr`)].map((tr) => Object.fromEntries([...tr.querySelectorAll('td')].map((td) => [td.dataset.l, text(td)])));
     const like = (row, want) => {
-      const all = { Project: 'Local LLM', Step: 'P2-S15', Start: T, 'Actual end': 'Not yet', 'Waits for': '', 'Open next': '', 'Needs you': 'No', ...want };
+      const all = { Project: 'Local LLM', Holds: '', 'Booked at': '', Started: T, 'Expected end': '', 'Actual end': 'Not yet', 'Free in': '', 'Needs you': 'No', ...want };
       assert.deepEqual(Object.keys(row).sort(), Object.keys(all).sort());
-      for (const k of Object.keys(all)) assert.match(row[k], new RegExp('^' + all[k] + '$'), k);
+      for (const k of Object.keys(all)) assert.match(row[k], new RegExp('^' + all[k] + '$'), `${all.Session} ${k}`);
     };
-    const r = rows();
-    assert.equal(r.length, 8);
-    like(r[0], { Session: 'h-you', Status: 'Waiting for you', 'Last seen': `Updated ${T}`, 'Open next': '<a href="https://evil.example">https://evil.example</a>', 'Needs you': 'Yes' });
-    like(r[1], { Session: 'd-dead', Status: 'Running', 'Last seen': `No sign of life Last seen ${T}` });
-    like(r[2], { Session: 'c-run', Status: 'Running', Step: 'P2-S15 3 of 8 files', 'Last seen': '3 min ago \\d{4} hrs' });
-    like(r[3], { Session: 'f-job', Status: 'Waiting for a job', 'Last seen': '2 min ago \\d{4} hrs', 'Waits for': 'vault-rebuild' });
-    like(r[4], { Session: 'g-chat', Status: 'Waiting for a chat', 'Last seen': `Updated ${T}`, 'Open next': 'Local LLM chat' });
-    like(r[5], { Session: 'e-queued', Status: 'Queued', 'Last seen': '2 min ago \\d{4} hrs' });
-    like(r[6], { Session: 'b-broke', Status: 'Failed', 'Actual end': T, 'Last seen': '' });
-    like(r[7], { Session: 'a-done', Status: 'Finished', 'Actual end': T, 'Last seen': '', 'Open next': 'Read the report' });
-    assert.deepEqual([...box.querySelectorAll('.st')].map((x) => x.className.slice(5)), ['booked', 'running', 'running', 'booked', 'booked', 'booked', 'stale', 'done']);
-    assert.equal(box.querySelectorAll('a').length, 0); // text, never a link
-    // it adds to Needs you and the tab, and leaves the bookings side alone
+    const r = rows('r-table');
+    assert.equal(r.length, 6);
+    like(r[0], { Session: `h-you ${tag}`, Status: 'Waiting for you Open next: <a href="https://evil.example">https://evil.example</a>', 'Last seen': `Updated ${T}`, 'Needs you': 'Yes' });
+    like(r[1], { Session: `d-dead ${tag}`, Status: 'Running', 'Last seen': `No sign of life Last seen ${T}` });
+    like(r[2], { Session: `c-run ${tag}`, Status: 'Running', 'Last seen': '3 min ago \\d{4} hrs 3 of 8 files' });
+    like(r[3], { Session: `f-job ${tag}`, Status: 'Waiting for a job Waits for vault-rebuild', 'Last seen': '2 min ago \\d{4} hrs' });
+    like(r[4], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat Open next: Local LLM chat', 'Last seen': `Updated ${T}` });
+    like(r[5], { Session: `e-queued ${tag}`, Status: 'Queued', 'Last seen': '2 min ago \\d{4} hrs' });
+    const e = rows('r-done');
+    assert.equal(e.length, 2);
+    like(e[0], { Session: `b-broke ${tag}`, Status: 'Failed', 'Actual end': T });
+    like(e[1], { Session: `a-done ${tag}`, Status: 'Finished Open next: Read the report', 'Actual end': T });
+    assert.equal(text(d.getElementById('r-done-sum')), 'Show finished (2, 1 failed)');
+    assert.equal(d.getElementById('r-done-wrap').open, false);
+    assert.ok(d.querySelector('#r-done .st.s-stale')); // Failed stays red
+    // one table for the open rows, and no second list
+    assert.equal(d.querySelectorAll('#panel-rig table').length, 2);
+    assert.equal(d.querySelectorAll('#r-table table, #r-done table').length, 2);
+    assert.equal(d.querySelectorAll('#panel-rig h2').length, 0);
+    assert.equal(d.querySelectorAll('#r-table a, #r-done a').length, 0); // text, never a link
+    // sessions count in Needs you and the tab, never in Rig now or Free from
     assert.match(text(d.getElementById('r-readouts')), /^Rig now Free Nothing booked Free from Now No live bookings left Needs you 1 h-you$/);
     const c = d.getElementById('count-rig');
-    assert.equal(text(c), '1');
+    assert.equal(text(c), '6');
     assert.equal(c.className, 'count');
-    assert.equal(c.title, '0 live bookings, 0 waiting on you; 1 Claude session needs you');
-    assert.match(text(d.getElementById('r-table')), /No live bookings/);
+    assert.equal(c.title, '0 live bookings, 6 Claude sessions, 1 waiting on you');
     assert.equal(text(d.getElementById('r-note')), '');
 
     // the rig stopped sending 40 minutes ago
@@ -273,29 +273,56 @@ test('Rig tab: Claude sessions in each state', () => {
     data.rig.sessions = [ses('c-run', 'running', -43), ses('g-chat', 'waiting_chat', -400), ses('a-done', 'finished', -60, { ended: m(-60) }), ses('no-end', 'failed', -70)];
     d.querySelector('#r-fresh button').click();
     await settle();
-    const q = rows();
-    like(q[0], { Session: 'c-run', Status: 'Running', 'Last seen': `Rig not sending Last seen ${T}` });
-    like(q[1], { Session: 'g-chat', Status: 'Waiting for a chat', 'Last seen': `Updated ${T}` });
-    like(q[2], { Session: 'a-done', Status: 'Finished', 'Actual end': T, 'Last seen': '' });
-    like(q[3], { Session: 'no-end', Status: 'Failed', 'Actual end': 'Not given', 'Last seen': `Updated ${T}` });
+    const q = rows('r-table'), p = rows('r-done');
+    like(q[0], { Session: `c-run ${tag}`, Status: 'Running', 'Last seen': `Rig not sending Last seen ${T}` });
+    like(q[1], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat', 'Last seen': `Updated ${T}` });
+    like(p[1], { Session: `no-end ${tag}`, Status: `Failed Last seen ${T}`, 'Actual end': 'Not given' });
     assert.match(text(d.getElementById('r-note')), /can't tell which Claude sessions are still open/);
-    assert.ok(c.classList.contains('zero'));
+    assert.ok(c.classList.contains('info')); // nothing waits on Gary now
 
-    // the rig dropped the files: the list goes
+    // the rig dropped the files: nothing is left of them
     data.rig.sessions = [];
     d.querySelector('#r-fresh button').click();
     await settle();
-    assert.equal(box.hidden, true);
-    assert.equal(box.childNodes.length, 0);
+    assert.equal(text(d.getElementById('r-table')), 'No live bookings or sessions.');
+    assert.equal(d.getElementById('r-done-wrap').hidden, true);
+    assert.ok(c.classList.contains('zero'));
     assert.equal(text(d.getElementById('r-note')), '');
   });
 });
 
-test('Rig tab: no sessions, or a rig that never sent any, takes no space', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
-  d.getElementById('tab-rig').click();
-  assert.equal(d.getElementById('r-sessions').hidden, true);
-  assert.equal(d.getElementById('r-sessions').childNodes.length, 0);
-}));
+// Gary, 25/12/26: keep all the information from the two tables in the combined one.
+test('Rig tab: the one table drops no field of a job or a session, open or finished', () => {
+  const now = Date.now();
+  const at = (h) => new Date(now + h * H).toISOString();
+  const show = (h) => { const p = new Date(now + (h + 8) * H).toISOString(); return `${p.slice(8, 10)}/${p.slice(5, 7)}/${p.slice(2, 4)} ${p.slice(11, 13)}${p.slice(14, 16)} hrs`; };
+  const data = sampleData(now);
+  const job = (name, base, end) => [
+    { project: 'worldsim', job: name, event: 'claim', ts: at(base), planned_start: at(base + 1), eta_end: at(base + 9), holds: ['gpu', 'fence'], needs_gary: 'approve', approved_ts: at(base + 0.5) },
+    { project: 'worldsim', job: name, event: 'start', ts: at(base + 2), eta_end: at(base + 9) },
+    ...(end ? [{ project: 'worldsim', job: name, event: 'end', ts: at(end) }] : [])];
+  data.rig = { now: at(0), writer: { pushed_at: at(-0.1), alive_at: at(0), sessions_at: at(0) },
+    lines: [...job('fit', -5), ...job('old-fit', -30, -22.5)],
+    alive: [{ project: 'worldsim', job: 'fit', state: 'running', ts: at(-0.05), progress: '1 of 10' }],
+    sessions: [
+      { project: 'localllm', session: 'RT-1', step: '3', state: 'waiting_job', started: at(-4), ts: at(-0.1), progress: '2 of 6 checks', waits_for: 'worldsim/fit', next: 'Read the fit' },
+      { project: 'localllm', session: 'RT-0', step: '7', state: 'failed', started: at(-9), ts: at(-7), ended: at(-6), progress: '4 of 6 checks', waits_for: 'worldsim/old-fit', next: 'The chat reads the log' }] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const has = (tr, wants) => wants.forEach((w) => assert.ok(text(tr).includes(w), `"${w}" missing in: ${text(tr)}`));
+    const open = [...d.querySelectorAll('#r-table tbody tr')], done = [...d.querySelectorAll('#r-done tbody tr')];
+    assert.deepEqual(open.map((tr) => text(tr.querySelector('.job'))), ['fit', 'RT-1']); // the session right under its job
+    assert.deepEqual(done.map((tr) => text(tr.querySelector('.job'))), ['RT-0', 'old-fit']); // newest end first
+    has(open[0], ['World Sim', 'fit', 'gpu, fence', show(-5), show(-3), show(4), 'Not yet', 'Running', '3 min ago', '1 of 10', '4 h', 'No', `Approved ${show(-4.5)}`]);
+    has(open[1], ['Local LLM', 'RT-1', 'Claude session', 'Step 3', show(-4), 'Not yet', 'Waiting for a job', 'Waits for worldsim/fit', 'Open next: Read the fit', '6 min ago', '2 of 6 checks', 'No']);
+    has(done[0], ['Local LLM', 'RT-0', 'Claude session', 'Step 7', show(-9), show(-6), 'Failed', 'Waited for worldsim/old-fit', 'Open next: The chat reads the log', `Last seen ${show(-7)}`, '4 of 6 checks', 'No']);
+    has(done[1], ['World Sim', 'old-fit', 'gpu, fence', show(-30), show(-28), show(-21), show(-22.5), 'Done', 'No', `Approved ${show(-29.5)}`]);
+    // every cell a phone shows as its own line says what it is
+    [...open, ...done].forEach((tr) => tr.querySelectorAll('td').forEach((td) => assert.ok(td.dataset.l)));
+    assert.equal(open[0].classList.contains('ses'), false);
+    assert.equal(open[1].classList.contains('ses'), true);
+  });
+});
 
 test('Rig tab: a phone clock that is an hour fast calls no live job dead', () => {
   const now = Date.now() - H; // the server's clock, as the phone sees it
