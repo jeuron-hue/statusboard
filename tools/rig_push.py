@@ -4,6 +4,7 @@ What it does, in plain words:
 - Reads the rig booking file (claims.jsonl) and only reads it: it never writes to it.
 - Picks the lines the Rig tab needs: everything from the last 9 days, plus every line of a
   booking that has not ended yet. At most 2000 lines.
+- A job's end line keeps its exit code (rc), so the Rig tab can say Failed instead of Done.
 - Sends them to the statusboard database with a one-purpose token. The database keeps only
   the token's fingerprint, and the token can do nothing but add rig lines.
 - Sends only when the file has changed, and once every 30 minutes anyway, so the app can
@@ -42,7 +43,7 @@ DEFAULT_CLAIMS = r'E:\rig-board\claims.jsonl'
 KEEP_DAYS = 9
 MAX_LINES = 2000
 HEARTBEAT_MIN = 30
-FIELDS = ('project', 'job', 'event', 'ts', 'planned_start', 'eta_end', 'holds', 'needs_gary', 'approved_ts', 'asked_ts')
+FIELDS = ('project', 'job', 'event', 'ts', 'planned_start', 'eta_end', 'holds', 'needs_gary', 'approved_ts', 'asked_ts', 'rc')
 EVENTS = ('claim', 'start', 'end', 'cancel')
 
 
@@ -206,7 +207,10 @@ def main(argv=None):
     chosen = pick(lines, now)
     mtime_iso = _dt.datetime.fromtimestamp(st.st_mtime, _dt.timezone.utc).isoformat()
     if a.dry_run:
-        print(json.dumps({'lines': len(chosen), 'bad': bad, 'file_mtime': mtime_iso}, indent=1))
+        ends = [d for d in chosen if d['event'] == 'end']
+        print(json.dumps({'lines': len(chosen), 'bad': bad, 'file_mtime': mtime_iso, 'ends': len(ends),
+                          'ends_with_rc': sum('rc' in d for d in ends),
+                          'failed': [f"{d['project']}/{d['job']} rc {d['rc']}" for d in ends if d.get('rc')]}, indent=1))
         return 0
     try:
         res = send(token, chosen, mtime_iso)

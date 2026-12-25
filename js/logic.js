@@ -9,6 +9,8 @@
 // live bookings sorted by start; finished ones hidden behind Show finished. The rig's end and
 // cancel lines repeat their own time as planned_start and eta_end, so a booking keeps its planned
 // start and expected end from its claim and start lines, and its actual end from the line's ts.
+// A job whose end line carries an exit code (rc) other than 0 failed (25/12/26). With no rc it
+// reads Done, since the rig gave nothing to say otherwise.
 // Alive rules (24/12/26): the rig's job runner signs each job, queued ones too, every 5 minutes.
 // Over 12 minutes old means no sign of life; no signal at all means unknown, never dead, because
 // some jobs run without the runner; and when the rig itself has stopped sending, no job is
@@ -17,8 +19,9 @@
 // table (25/12/26, see rigRows) but are never bookings, so they change neither Rig now, Free from
 // nor the overlap check. The 12 minute rule holds for the states with a process behind them
 // (queued, running, waiting for a job). One that waits on Gary or a chat may have none, so it is
-// never called dead. The page mirrors the rig's folder: an ended session, failed ones too, stays
-// under Show finished until the rig drops it.
+// never called dead. A finished session stays under Show finished until the rig drops its file. A
+// failed attempt stays 8 days, also when the session starts again under the same name, so one
+// session can have several rows (the database keeps them, migration 0009).
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -37,7 +40,7 @@
 
   const STATE = { needs_you: ['Needs you', 0], blocked: ['Blocked', 1], on_track: ['On track', 2], idle: ['Idle', 3] };
   const PROJECTS = { localllm: ['Local LLM', 0], worldsim: ['World Sim', 1] };
-  const STATUS_WORD = { booked: 'Booked', running: 'Running', done: 'Done', cancelled: 'Cancelled', stale: 'Stale' };
+  const STATUS_WORD = { booked: 'Booked', running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Cancelled', stale: 'Stale' };
 
   // Claude sessions on the rig: words, whether a process should be signing, place in the list.
   const SESSION = {
@@ -135,14 +138,14 @@
       if (ln.approved_ts) b.approved = t(ln.approved_ts);
       if (ev === 'claim' && !Number.isFinite(b.claimed)) b.claimed = t(ln.ts);
       if (ev === 'start') b.started = t(ln.ts);
-      if (ev === 'end') { b.ended = t(ln.ts); open.delete(key); }
+      if (ev === 'end') { b.ended = t(ln.ts); if (Number.isInteger(ln.rc)) b.rc = ln.rc; open.delete(key); }
       if (ev === 'cancel') { b.cancelled = t(ln.ts); open.delete(key); }
     });
     return all;
   }
   function status(b, now) {
     if (b.cancelled) return 'cancelled';
-    if (b.ended) return 'done';
+    if (b.ended) return b.rc ? 'failed' : 'done';
     if (Number.isFinite(b.eta) && now > b.eta + RIG_STALE_AFTER) return 'stale';
     return b.started ? 'running' : 'booked';
   }
@@ -253,7 +256,7 @@
     take(ses.open);
     const endOf = (r) => { const e = r.b ? actualEnd(r.b) : Number.isFinite(r.s.ended) ? r.s.ended : r.s.ts; return Number.isFinite(e) ? e : 0; };
     const done = [...v.finished.map((b) => ({ b })), ...ses.ended.map((s) => ({ s }))];
-    return { open, done: done.sort((a, b) => endOf(b) - endOf(a)), failed: ses.ended.filter((s) => s.state === 'failed').length };
+    return { open, done: done.sort((a, b) => endOf(b) - endOf(a)), failed: done.filter((r) => (r.b ? r.b.status : r.s.state) === 'failed').length };
   }
   const agoText = (ms) => (ms < MIN ? 'just now' : `${ago(ms)} ago`);
   // Free space on the rig's D: and E: drives (note B, agreed 16/12/26): the rig sends GB with one

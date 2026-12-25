@@ -2,6 +2,13 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.9.3, 25/12/26 1459 hrs
+- Rig tab: a Claude session that failed keeps its own row under Show finished, also after it starts again under the same name. Two failures of one session are two rows. Each stays 8 days, as finished jobs do.
+- A rig job that ended with an error now reads Failed, in red, with its exit code under it. Before, every ended job read Done. A job whose exit code the rig didn't give still reads Done.
+- The number of failed ones on the Show finished line counts jobs as well as sessions.
+- The rig sender passes on each job's exit code, and its --dry-run lists how many ended jobs have one. The older sender keeps working.
+- Database record: supabase/migrations 0009 (exit code on end lines, failed session attempts), applied 25/12/26.
+
 ## v0.9.2, 25/12/26 1445 hrs
 - Rig tab: jobs and Claude sessions are in one table, and the separate Claude sessions table is gone. A session's row is tinted and tagged "Claude session".
 - Everything the two tables showed is still there. A session's step sits under its name, what it waits for and what to open next under its status, and its progress under Last seen alive, as for jobs. An ended session's progress sits under its step.

@@ -120,7 +120,7 @@ td.t small{display:block;color:var(--ink-muted);font-size:11px}
 .st.s-running{background:var(--need);color:var(--on-state)}
 .st.s-done{background:var(--ok);color:var(--on-state)}
 .st.s-cancelled{border:1px dashed var(--idle);color:var(--idle);padding:0 7px}
-.st.s-stale{background:var(--fail);color:var(--on-state)}
+.st.s-stale,.st.s-failed{background:var(--fail);color:var(--on-state)}
 .warn{display:block;color:var(--fail);font-size:12px;font-weight:600}
 .job{font-weight:600}
 .needs b{font-weight:600}
