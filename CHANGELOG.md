@@ -2,6 +2,12 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.9.1, 25/12/26 1353 hrs
+- Rig tab: Claude sessions are now a table in the same format as the rig jobs, in place of the cards. Open sessions come first, ended ones below them. On a phone it stacks into labelled rows, as the jobs table does.
+- Columns: Project, Session, Step (with progress under it), Start, Actual end, Status, Last seen alive, Waits for, Open next and Needs you. Nothing the cards showed is dropped.
+- A session that needs you has the status "Waiting for you" and a Yes under Needs you. One with no sign of life keeps its last status, with the red mark under Last seen alive, as jobs do.
+- Relay tab: the line at the bottom now says when messages go. The relay clears one 7 days after it is read, or when it expires, normally after 14 days, if nobody reads it.
+
 ## v0.9.0, 24/12/26 1925 hrs
 - New Relay tab: every chat project, Duet channel and Code project on the relay, each with everyone it can message and how long ago that connection was last used. A Find box narrows it to one name. Names with no connection are listed too, in a dashed box.
 - The chats with messages waiting come first, under Say "check relay" in, with how many wait, who sent them and since when. The tab carries the same count, and none when nothing waits.

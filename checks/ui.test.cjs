@@ -235,18 +235,29 @@ test('Rig tab: Claude sessions in each state', () => {
     d.getElementById('tab-rig').click();
     const box = d.getElementById('r-sessions');
     assert.equal(box.hidden, false);
-    const [open, ended] = [...box.querySelectorAll('.list')].map((l) => [...l.querySelectorAll('.ses')].map(text));
-    const T = '\\d\\d/\\d\\d/\\d\\d \\d{4} hrs', head = 'Local LLM P2-S15 ';
-    const like = (got, want) => assert.match(got, new RegExp('^' + want + '$'));
-    like(open[0], `h-you Needs you ${head}Open next: <a href="https://evil.example">https://evil.example</a> Started ${T} Updated ${T}`);
-    like(open[1], `d-dead No sign of life ${head}Last seen ${T}, state then: running Started ${T}`);
-    like(open[2], `c-run Running ${head}3 of 8 files Started ${T} Seen 3 min ago`);
-    like(open[3], `f-job Waiting for a job ${head}Waits for vault-rebuild Started ${T} Seen 2 min ago`);
-    like(open[4], `g-chat Waiting for a chat ${head}Open next: Local LLM chat Started ${T} Updated ${T}`);
-    like(open[5], `e-queued Queued ${head}Started ${T} Seen 2 min ago`);
-    like(ended[0], `b-broke Failed ${head}Ended ${T} Started ${T}`);
-    like(ended[1], `a-done Finished ${head}Ended ${T} Open next: Read the report Started ${T}`);
-    assert.equal(text(box.querySelector('h3')), 'Ended (2)');
+    assert.deepEqual([...box.querySelectorAll('th')].map(text),
+      ['Project', 'Session', 'Step', 'Start', 'Actual end', 'Status', 'Last seen alive', 'Waits for', 'Open next', 'Needs you']);
+    // one table in the jobs table's format, stacking on a phone by the label each cell carries
+    assert.equal(box.querySelectorAll('table.stack').length, 1);
+    assert.equal(box.querySelectorAll('article').length, 0);
+    const T = '\\d\\d/\\d\\d/\\d\\d \\d{4} hrs';
+    const rows = () => [...box.querySelectorAll('tbody tr')].map((tr) => Object.fromEntries([...tr.querySelectorAll('td')].map((td) => [td.dataset.l, text(td)])));
+    const like = (row, want) => {
+      const all = { Project: 'Local LLM', Step: 'P2-S15', Start: T, 'Actual end': 'Not yet', 'Waits for': '', 'Open next': '', 'Needs you': 'No', ...want };
+      assert.deepEqual(Object.keys(row).sort(), Object.keys(all).sort());
+      for (const k of Object.keys(all)) assert.match(row[k], new RegExp('^' + all[k] + '$'), k);
+    };
+    const r = rows();
+    assert.equal(r.length, 8);
+    like(r[0], { Session: 'h-you', Status: 'Waiting for you', 'Last seen': `Updated ${T}`, 'Open next': '<a href="https://evil.example">https://evil.example</a>', 'Needs you': 'Yes' });
+    like(r[1], { Session: 'd-dead', Status: 'Running', 'Last seen': `No sign of life Last seen ${T}` });
+    like(r[2], { Session: 'c-run', Status: 'Running', Step: 'P2-S15 3 of 8 files', 'Last seen': '3 min ago \\d{4} hrs' });
+    like(r[3], { Session: 'f-job', Status: 'Waiting for a job', 'Last seen': '2 min ago \\d{4} hrs', 'Waits for': 'vault-rebuild' });
+    like(r[4], { Session: 'g-chat', Status: 'Waiting for a chat', 'Last seen': `Updated ${T}`, 'Open next': 'Local LLM chat' });
+    like(r[5], { Session: 'e-queued', Status: 'Queued', 'Last seen': '2 min ago \\d{4} hrs' });
+    like(r[6], { Session: 'b-broke', Status: 'Failed', 'Actual end': T, 'Last seen': '' });
+    like(r[7], { Session: 'a-done', Status: 'Finished', 'Actual end': T, 'Last seen': '', 'Open next': 'Read the report' });
+    assert.deepEqual([...box.querySelectorAll('.st')].map((x) => x.className.slice(5)), ['booked', 'running', 'running', 'booked', 'booked', 'booked', 'stale', 'done']);
     assert.equal(box.querySelectorAll('a').length, 0); // text, never a link
     // it adds to Needs you and the tab, and leaves the bookings side alone
     assert.match(text(d.getElementById('r-readouts')), /^Rig now Free Nothing booked Free from Now No live bookings left Needs you 1 h-you$/);
@@ -259,13 +270,14 @@ test('Rig tab: Claude sessions in each state', () => {
 
     // the rig stopped sending 40 minutes ago
     data.rig.writer = { pushed_at: m(-45), alive_at: m(-40), sessions_at: m(-40) };
-    data.rig.sessions = [ses('c-run', 'running', -43), ses('g-chat', 'waiting_chat', -400), ses('a-done', 'finished', -60, { ended: m(-60) })];
+    data.rig.sessions = [ses('c-run', 'running', -43), ses('g-chat', 'waiting_chat', -400), ses('a-done', 'finished', -60, { ended: m(-60) }), ses('no-end', 'failed', -70)];
     d.querySelector('#r-fresh button').click();
     await settle();
-    const cards = [...box.querySelectorAll('.ses')].map(text);
-    like(cards[0], `c-run Rig not sending ${head}Last seen ${T}, state then: running Started ${T}`);
-    assert.match(cards[1], /^g-chat Waiting for a chat /);
-    assert.match(cards[2], /^a-done Finished /);
+    const q = rows();
+    like(q[0], { Session: 'c-run', Status: 'Running', 'Last seen': `Rig not sending Last seen ${T}` });
+    like(q[1], { Session: 'g-chat', Status: 'Waiting for a chat', 'Last seen': `Updated ${T}` });
+    like(q[2], { Session: 'a-done', Status: 'Finished', 'Actual end': T, 'Last seen': '' });
+    like(q[3], { Session: 'no-end', Status: 'Failed', 'Actual end': 'Not given', 'Last seen': `Updated ${T}` });
     assert.match(text(d.getElementById('r-note')), /can't tell which Claude sessions are still open/);
     assert.ok(c.classList.contains('zero'));
 
