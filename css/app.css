@@ -141,6 +141,9 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
 .words{overflow-wrap:anywhere;min-width:7em}
 .wide{min-width:12em}
 .words small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px}
+/* a session that works on a running job shares the job's row: its facts sit under the job's, in each column */
+td.t .with,td .with{display:block;margin:2px 0 0;font-family:var(--font-sans);font-size:12px;line-height:16px;white-space:normal;overflow-wrap:anywhere}
+td.words .job ~ .with{color:var(--ink)}
 .ses-h{font-size:15px;line-height:20px;font-weight:600;margin:16px 0 0;color:var(--ink-muted)}
 /* the three sections of the rig table: a heading row each, Baton in the accent colour; Finished folds */
 .sec th{padding:10px 8px;border-top:2px solid var(--line-strong);border-bottom:1px solid var(--line);background:var(--paper);font-size:14px;line-height:20px;color:var(--ink)}
