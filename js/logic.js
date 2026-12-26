@@ -6,7 +6,7 @@
 // stale 2 days after its last update; the Open button only for https://claude.ai/ links.
 // Rig rules come from the Rig booking board page (15/12/26): claims lines become bookings
 // keyed project|job; status cancelled, done, stale (no end 1 h past eta_end), running, booked;
-// live bookings sorted by start; finished ones hidden behind Show finished. The rig's end and
+// live bookings sorted by start; finished ones folded under Finished. The rig's end and
 // cancel lines repeat their own time as planned_start and eta_end, so a booking keeps its planned
 // start and expected end from its claim and start lines, and its actual end from the line's ts.
 // A job whose end line carries an exit code (rc) other than 0 failed (25/12/26). With no rc it
@@ -19,7 +19,7 @@
 // table (25/12/26, see rigRows) but are never bookings, so they change neither Rig now, Free from
 // nor the overlap check. The 12 minute rule holds for the states with a process behind them
 // (queued, running, waiting for a job). One that waits on Gary or a chat may have none, so it is
-// never called dead. A finished session stays under Show finished until the rig drops its file. A
+// never called dead. A finished session stays under Finished until the rig drops its file. A
 // failed attempt stays 8 days, also when the session starts again under the same name, so one
 // session can have several rows (the database keeps them, migration 0009). A failure the rig still
 // sends (open, migration 0010) is not dealt with: it stays in the open table and needs Gary until
@@ -295,21 +295,63 @@
     });
     return out.sort((a, b) => a.worker.localeCompare(b.worker));
   }
-  // The Rig tab's one table, as rows of { b: booking } or { s: session }.
-  // open: sessions that need Gary, then the live bookings by start, each with the sessions that
-  // wait for it right under it, then the other open sessions.
+  // The Rig tab's one table in three sections (Gary, 26/12/26), as rows of { b: booking } or
+  // { s: session }.
+  // baton: what runs now, then what else has started: lines that need Gary, stale bookings, and
+  //   lines with a chat or whose job is not on the board.
+  // queued: not started, in the order they will start.
   // done: everything else that has ended, bookings and sessions, failed or not, newest end first.
+  // A session that waits for a job sits right under it, in the job's section. waits_for is the
+  // only thing that ties the two, so a session that is running beside a job stands on its own.
+  // running counts what the baton section holds, a job and a session tied to it once. isLost says
+  // whether a booking has gone without a sign of life.
   const waitsForJob = (s, b) => s.waitsFor === `${b.project}/${b.job}` || (s.waitsFor === b.job && s.project === b.project);
-  function rigRows(v, ses) {
+  function rigRows(v, ses, now, isLost) {
     const rest = new Set(ses.open);
-    const open = [];
-    const take = (list) => list.forEach((s) => { if (rest.delete(s)) open.push({ s }); });
-    take(ses.needs);
-    v.shown.forEach((b) => { open.push({ b }); take(ses.open.filter((s) => s.waitsFor && waitsForJob(s, b))); });
-    take(ses.open);
+    const baton = [], queued = [];
+    const take = (to, list) => list.forEach((s) => { if (rest.delete(s)) to.push({ s }); });
+    const withJob = (to, b, states) => { to.push({ b }); take(to, ses.open.filter((s) => states.includes(s.state) && s.waitsFor && waitsForJob(s, b))); };
+    const jobs = v.shown.filter((b) => b.status === 'running');
+    jobs.forEach((b) => withJob(baton, b, ['running', 'waiting_job']));
+    const alone = [...rest].filter((s) => s.state === 'running');
+    take(baton, alone.filter((s) => s.kind !== 'lost'));
+    take(baton, alone);
+    take(baton, ses.needs);
+    const stale = v.shown.filter((b) => b.status === 'stale');
+    stale.forEach((b) => withJob(baton, b, ['waiting_job']));
+
+    // A queued session has nothing but its worker to wait for, so with no time of its own it
+    // counts as next. A booking goes by its planned start.
+    const next = [];
+    const num = (x, other) => (Number.isFinite(x) ? x : other);
+    v.shown.filter((b) => b.status === 'booked').forEach((b) => { const rows = []; withJob(rows, b, ['queued', 'waiting_job']); next.push({ at: num(span(b)[0], Infinity), rows }); });
+    [...rest].filter((s) => s.state === 'queued').forEach((s) => { rest.delete(s); next.push({ at: num(s.startBy, now), since: num(s.since, s.ts), rows: [{ s }] }); });
+    next.sort((x, y) => (x.at === y.at ? (x.since || 0) - (y.since || 0) : x.at < y.at ? -1 : 1)).forEach((n) => queued.push(...n.rows));
+    take(baton, [...rest]);
+
+    const lostJobs = isLost ? jobs.filter(isLost).length : 0;
+    const lostAlone = alone.filter((s) => s.kind === 'lost').length;
     const endOf = (r) => { const e = r.b ? actualEnd(r.b) : Number.isFinite(r.s.ended) ? r.s.ended : r.s.ts; return Number.isFinite(e) ? e : 0; };
     const done = [...v.finished.map((b) => ({ b })), ...ses.ended.map((s) => ({ s }))];
-    return { open, done: done.sort((a, b) => endOf(b) - endOf(a)), failed: done.filter((r) => (r.b ? r.b.status : r.s.state) === 'failed').length };
+    return {
+      baton, queued, next: next.length, done: done.sort((a, b) => endOf(b) - endOf(a)),
+      failed: done.filter((r) => (r.b ? r.b.status : r.s.state) === 'failed').length,
+      running: { jobs: jobs.length - lostJobs, sessions: alone.length - lostAlone, lost: lostJobs + lostAlone, stale: stale.filter((b) => b.started).length },
+      alone: alone.filter((s) => s.kind !== 'lost'),
+    };
+  }
+  // The baton section's count in words, such as "1 job and 1 session running".
+  function runningText(n) {
+    const many = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
+    const on = [many(n.jobs, 'job'), many(n.sessions, 'session')].filter(Boolean).join(' and ') || '0';
+    return [`${on} running`, n.lost ? `${n.lost} with no sign of life` : '', n.stale ? `${n.stale} past its end` : ''].filter(Boolean).join(', ');
+  }
+  // What a booked job waits for, by the rule the rig's booking script follows (relay 863, 867):
+  // the live bookings it clashes with that already run, or were claimed before it.
+  function jobWaits(b, shown) {
+    if (b.status !== 'booked') return [];
+    const before = (o) => o.claimTs < b.claimTs || (o.claimTs === b.claimTs && o.order < b.order);
+    return shown.filter((o) => o !== b && (o.status === 'running' || (o.status === 'booked' && before(o))) && clash(o, b)).map((o) => o.job);
   }
   const agoText = (ms) => (ms < MIN ? 'just now' : `${ago(ms)} ago`);
   // Free space on the rig's D: and E: drives (note B, agreed 16/12/26): the rig sends GB with one
@@ -522,7 +564,7 @@
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
-    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, sessionsView, workersView, rigRows, agoText, pname, pidx,
+    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, sessionsView, workersView, rigRows, runningText, jobWaits, agoText, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
