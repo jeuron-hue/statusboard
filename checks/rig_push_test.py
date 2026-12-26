@@ -1,9 +1,11 @@
 """Tests for tools/rig_push.py (which lines it picks, how it reads the file, the free space it
-adds), tools/rig_news.py (when it sends news.json) and tools/rig_alive.py (which job signals and
-Claude sessions it sends and when). No network: the send is replaced with a fake."""
+adds), tools/rig_news.py (when it sends news.json), tools/rig_alive.py (which job signals, Claude
+sessions and workers it sends and when) and tools/rig_line.py (the line it writes, keeps alive and
+clears). No network: the send is replaced with a fake."""
 import datetime as dt
 import importlib.util
 import io
+import contextlib
 import json
 import os
 import runpy
@@ -11,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('rig_push', os.path.join(HERE, '..', 'tools', 'rig_push.py'))
@@ -23,6 +26,9 @@ spec2.loader.exec_module(rn)
 spec3 = importlib.util.spec_from_file_location('rig_alive', os.path.join(HERE, '..', 'tools', 'rig_alive.py'))
 ra = importlib.util.module_from_spec(spec3)
 spec3.loader.exec_module(ra)
+spec4 = importlib.util.spec_from_file_location('rig_line', os.path.join(HERE, '..', 'tools', 'rig_line.py'))
+rl = importlib.util.module_from_spec(spec4)
+spec4.loader.exec_module(rl)
 
 NOW = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.timezone.utc)
 
@@ -134,13 +140,14 @@ class Alive(unittest.TestCase):
         with open(os.path.join(self.home, 'rig-token.txt'), 'w', encoding='utf-8') as f:
             f.write('t' * 43 + '\n')
         self.ses_dir = os.path.join(self.home, 'sessions')  # made only by the session tests
-        self.sent, self.sent_sessions, self.fail = [], [], False
+        self.wk_dir = os.path.join(self.home, 'workers')  # made only by the worker test
+        self.sent, self.sent_sessions, self.sent_workers, self.fail = [], [], [], False
         real_send, real_sleep = ra.send, ra.time.sleep
 
         def fake(token, kind, items, timeout=10):
             if self.fail in (True, kind['word']):
                 raise ra.urllib.error.URLError('offline')
-            (self.sent if kind is ra.JOBS else self.sent_sessions).append(items)
+            {'jobs': self.sent, 'sessions': self.sent_sessions, 'workers': self.sent_workers}[kind['word']].append(items)
             return {kind['word']: len(items)}
         ra.send = fake
         ra.time.sleep = lambda s: None
@@ -155,7 +162,7 @@ class Alive(unittest.TestCase):
         return d
 
     def run_once(self, *extra):
-        return ra.run(['--home', self.home, '--alive', self.dir, '--sessions', self.ses_dir, *extra])
+        return ra.run(['--home', self.home, '--alive', self.dir, '--sessions', self.ses_dir, '--workers', self.wk_dir, *extra])
 
     def age_state(self, minutes):
         p = os.path.join(self.home, 'alive-push-state.json')
@@ -304,7 +311,7 @@ class Sessions(Alive):
         self.assertEqual(self.run_once('--force'), 5)
         self.assertEqual((len(self.sent), len(self.sent_sessions)), (1, 1))
 
-    def test_run_safely_tries_both(self):
+    def test_run_safely_tries_all(self):
         real, seen = ra.run, []
 
         def boom(argv=None, kinds=()):
@@ -316,7 +323,7 @@ class Sessions(Alive):
             self.assertEqual(ra.run_safely(), 9)
         finally:
             ra.run, ra.home_dir = real, real_home
-        self.assertEqual(seen, ['jobs', 'sessions'])
+        self.assertEqual(seen, ['jobs', 'sessions', 'workers'])
 
     def test_session_fields(self):
         now = dt.datetime.now(dt.timezone.utc)
@@ -334,6 +341,58 @@ class Sessions(Alive):
         for bad in ({'state': 'waiting'}, {'session': ''}, {'ts': None}):
             self.assertIsNone(ra.clean_session(dict(ok, **bad), now), bad)
 
+    def test_baton_fields(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        t, later = now.isoformat(), (now + dt.timedelta(hours=1)).isoformat()
+        ok = {'project': 'p', 'session': 's', 'state': 'queued', 'ts': t}
+        full = dict(ok, worker='claude-rig', since=t, start_by=later, signs=False)
+        self.assertEqual(ra.clean_session(full, now), full)
+        # start_by is for a queued line only, and signs is sent only when it is really false
+        self.assertEqual(ra.clean_session(dict(full, state='running', signs=True), now), dict(ok, state='running', worker='claude-rig', since=t))
+        for v in (0, 'false', None):
+            self.assertNotIn('signs', ra.clean_session(dict(ok, signs=v), now))
+        # a bad value drops that field, never the line
+        self.assertEqual(ra.clean_session(dict(ok, worker=7, since=later, start_by='1139'), now), ok)
+        self.assertEqual(len(ra.clean_session(dict(ok, worker='w' * 90), now)['worker']), 40)
+
+    def test_workers_go_through_their_own_door(self):
+        os.mkdir(self.wk_dir)
+        now = dt.datetime.now(dt.timezone.utc)
+        w = {'project': 'localllm', 'worker': 'claude-rig', 'ts': now.isoformat(), 'next_look': (now + dt.timedelta(minutes=5)).isoformat()}
+        with open(os.path.join(self.wk_dir, 'claude-rig.json'), 'w', encoding='utf-8') as f:
+            json.dump(dict(w, state='idle'), f)
+        self.run_once()
+        self.run_once()
+        self.assertEqual(self.sent_workers, [[w]])
+        self.assertEqual(ra.WORKERS['rpc'], 'board_rig_workers_push_token')
+        self.assertEqual(ra.clean_worker(dict(w, next_look='soon'), now), {k: w[k] for k in ('project', 'worker', 'ts')})
+        for bad in ({'worker': ''}, {'ts': None}):
+            self.assertIsNone(ra.clean_worker(dict(w, **bad), now))
+        # a database without that door (HTTP 404) does not hold up the rest
+        self.session('a')
+        self.fail = 'workers'
+        self.assertEqual(self.run_once('--force'), 5)
+        self.assertEqual(self.sent_sessions[-1][0]['session'], 'a')
+
+    def test_old_lines_are_cleared_through_rig_line_when_it_is_there(self):
+        self.session('x', minutes_ago=3 * 1440, project='worldsim', state='finished')
+        path = os.path.join(self.ses_dir, 'worldsim-x.json')
+        os.rename(os.path.join(self.ses_dir, 'localllm-x.json'), path)
+        real_home, had = ra.home_dir, sys.modules.pop('rig_line', None)
+        ra.home_dir = lambda: self.home
+        try:
+            sys.modules['rig_line'] = None  # as when the file is not beside it
+            ra.tidy_lines(self.ses_dir)
+            self.assertTrue(os.path.exists(path))
+            sys.modules['rig_line'] = rl
+            ra.tidy_lines(self.ses_dir)
+        finally:
+            ra.home_dir = real_home
+            sys.modules.pop('rig_line', None)
+            if had:
+                sys.modules['rig_line'] = had
+        self.assertFalse(os.path.exists(path))
+
     def test_one_that_waits_on_gary_is_never_crowded_out(self):
         for i in range(60):
             self.session(f'done{i}', state='finished')
@@ -341,6 +400,204 @@ class Sessions(Alive):
         self.run_once()
         self.assertEqual(len(self.sent_sessions[0]), 50)
         self.assertEqual(self.sent_sessions[0][0]['session'], 'gary')
+
+
+class Line(unittest.TestCase):
+    """tools/rig_line.py: the line a World Sim thread or a hand-opened window writes."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = os.path.join(tmp.name, 'sessions')
+        self.at = dt.datetime(2026, 12, 26, 11, 34, tzinfo=dt.timezone(dt.timedelta(hours=8)))
+        for k in ('now', 'SIGN_EVERY'):
+            self.addCleanup(setattr, rl, k, getattr(rl, k))
+        rl.now = lambda: self.at
+
+    def do(self, cmd, *args, session='rig-tidy', project='worldsim', want=0):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = rl.main([cmd, '--folder', self.dir, '--project', project, '--session', session, *args])
+        self.assertEqual(rc, want, out.getvalue())
+        return out.getvalue()
+
+    def line(self, name='worldsim-rig-tidy'):
+        with open(os.path.join(self.dir, name + '.json'), encoding='utf-8') as f:
+            return json.load(f)
+
+    def later(self, minutes):
+        self.at += dt.timedelta(minutes=minutes)
+        return self.at.isoformat()
+
+    def test_a_piece_of_work_from_queued_to_finished(self):
+        t0 = self.at.isoformat()
+        self.do('set', '--state', 'queued', '--start-by', '1139', '--step', '1')
+        self.assertEqual(self.line(), {'project': 'worldsim', 'session': 'rig-tidy', 'worker': 'World Sim rig', 'step': '1', 'state': 'queued',
+                                       'since': t0, 'start_by': '2026-12-26T11:39:00+08:00', 'ts': t0, 'signs': False})
+        t1 = self.later(5)
+        self.do('set', '--state', 'running', '--progress', '1 of 3')
+        x = self.line()
+        self.assertEqual((x['since'], x['started'], x['step'], x['progress'], x['signs']), (t1, t1, '1', '1 of 3', False))
+        self.assertNotIn('start_by', x)
+        t2 = self.later(5)
+        self.do('set', '--state', 'running')  # no baton passed: since stays, ts moves
+        self.assertEqual((self.line()['since'], self.line()['ts'], self.line()['progress']), (t1, t2, '1 of 3'))
+        self.do('set', '--state', 'running', '--step', '2')
+        self.assertNotIn('progress', self.line())  # it was about step 1
+        t3 = self.later(5)
+        self.do('set', '--state', 'waiting_chat', '--waits-for', 'Chat 39: read the result')
+        x = self.line()
+        self.assertEqual((x['since'], x['waits_for'], x['started']), (t3, 'Chat 39: read the result', t1))
+        self.assertNotIn('signs', x)  # nothing is expected to sign for a chat
+        t4 = self.later(5)
+        self.do('set', '--state', 'finished', '--next', 'Chat 39')
+        x = self.line()
+        self.assertEqual((x['ended'], x['since'], x['started'], x['next']), (t4, t4, t1, 'Chat 39'))
+        self.assertNotIn('waits_for', x)
+        t5 = self.later(5)
+        self.do('set', '--state', 'running')  # the same name again starts afresh
+        x = self.line()
+        self.assertEqual((x['started'], x['since']), (t5, t5))
+        self.assertFalse({'ended', 'next'} & set(x))
+        # what it writes is what the sender passes on
+        self.assertEqual(ra.clean_session(x, self.at), x)
+        self.assertEqual(os.listdir(self.dir), ['worldsim-rig-tidy.json'])
+
+    def test_waiting_for_another_job_passes_the_baton(self):
+        self.do('set', '--state', 'waiting_job', '--waits-for', 'worldsim/a')
+        t0 = self.line()['since']
+        self.later(5)
+        self.do('set', '--state', 'waiting_job')
+        self.assertEqual(self.line()['since'], t0)
+        t1 = self.later(5)
+        self.do('set', '--state', 'waiting_job', '--waits-for', 'worldsim/b')
+        self.assertEqual(self.line()['since'], t1)
+
+    def test_refusals_say_why_and_write_nothing(self):
+        for state in ('waiting_job', 'waiting_chat', 'needs_gary'):
+            self.assertIn('--waits-for', self.do('set', '--state', state, want=2))
+        self.assertIn('not a time', self.do('set', '--state', 'queued', '--start-by', 'soon', want=2))
+        self.assertFalse(os.path.exists(self.dir))
+        # claude-rig's launcher keeps its own lines, with a worker or, as before 26/12/26, without
+        os.makedirs(self.dir)
+        for i, src in enumerate(('{"project": "localllm", "session": "UI-2", "worker": "claude-rig"}', '{"project": "localllm", "session": "UI-2"}', '{"proj')):
+            p = os.path.join(self.dir, 'localllm-UI-2.json')
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write(src)
+            for cmd in (('set', '--state', 'running'), ('clear',)):
+                self.do(*cmd, session='UI-2', project='localllm', want=2)
+            with open(p, encoding='utf-8') as f:
+                self.assertEqual(f.read(), src)
+        self.do('set', '--state', 'running', session='UI-2 by hand', project='localllm')
+        self.assertEqual(self.line('localllm-UI-2_by_hand')['worker'], 'claude-rig window')
+        self.do('set', '--state', 'running', session='UI-2_by hand', project='localllm', want=2)  # same file name, other work
+
+    def test_start_by(self):
+        self.assertEqual(rl.clock('0010', self.at.replace(hour=23)).isoformat(), '2026-12-27T00:10:00+08:00')
+        self.assertEqual(rl.clock('11:30', self.at).isoformat(), '2026-12-26T11:30:00+08:00')
+        self.assertEqual(rl.clock('2026-12-28T01:00:00Z', self.at).isoformat(), '2026-12-28T01:00:00+00:00')
+
+    def test_run_signs_the_line_and_passes_the_exit_code_on(self):
+        rl.SIGN_EVERY = 0.05
+        seen, real = [], rl.sign
+
+        def spy(path, during):
+            self.at += dt.timedelta(minutes=5)
+            real(path, during)
+            seen.append(self.line())
+        rl.sign = spy
+        self.addCleanup(setattr, rl, 'sign', real)
+        t0 = self.at.isoformat()
+        py = [sys.executable, '-I', '-c']
+        self.do('set', '--state', 'running', '--progress', 'old result')
+        self.do('run', '--step', 'pytest', '--', *py, 'import sys, time; time.sleep(0.5); sys.exit(3)', want=3)
+        self.assertGreater(len(seen), 1)
+        self.assertEqual((seen[0]['state'], seen[0]['since'], seen[0]['ts'] > t0, 'signs' in seen[0], 'progress' in seen[0]), ('running', t0, True, False, False))
+        x = self.line()
+        self.assertEqual((x['state'], x['since'], x['progress'], x['step'], x['signs']), ('running', t0, 'pytest ended, exit code 3', 'pytest', False))
+
+        self.do('run', '--state', 'waiting_job', '--waits-for', 'worldsim/t', '--then', 'finished', '--', *py, 'pass')
+        x = self.line()
+        self.assertEqual((x['state'], x['progress']), ('finished', 'pytest ended, exit code 0'))
+        self.assertNotIn('waits_for', x)
+        self.assertIn('could not start', self.do('run', '--', os.path.join(self.dir, 'no-such-program'), want=2))
+        self.assertEqual((self.line()['state'], self.line()['signs']), ('running', False))
+
+    def test_a_line_changed_while_the_command_runs_is_left_as_it_is(self):
+        rl.SIGN_EVERY = 0.05
+        real = rl.sign
+
+        def other(path, during):
+            rl.write(path, dict(self.line(), state='needs_gary', waits_for='pick one'))
+            real(path, during)
+        rl.sign = other
+        self.addCleanup(setattr, rl, 'sign', real)
+        t0 = self.at.isoformat()
+        self.do('run', '--', sys.executable, '-I', '-c', 'import time; time.sleep(0.2)')
+        self.assertEqual((self.line()['state'], self.line()['ts']), ('needs_gary', t0))
+
+    def test_no_place_for_the_line_does_not_stop_the_command(self):
+        with open(self.dir, 'w', encoding='utf-8') as f:
+            f.write('a file where the folder should be')
+        self.do('run', '--', sys.executable, '-I', '-c', 'import sys; sys.exit(4)', want=4)
+        self.do('set', '--state', 'running', want=2)
+
+    def test_a_reader_never_sees_half_a_line(self):
+        self.do('set', '--state', 'running')
+        before, real = self.line(), rl.os.replace
+        waits = [PermissionError(), PermissionError()]
+
+        def busy(a, b):
+            self.assertEqual(self.line(), before)
+            if waits:
+                raise waits.pop()
+            real(a, b)
+        with unittest.mock.patch.object(rl.os, 'replace', busy), unittest.mock.patch.object(rl.time, 'sleep'):
+            self.do('set', '--state', 'finished')
+        self.assertEqual(self.line()['state'], 'finished')
+        with unittest.mock.patch.object(rl.os, 'replace', side_effect=PermissionError('in use')), unittest.mock.patch.object(rl.time, 'sleep'):
+            self.do('set', '--state', 'running', want=2)
+        self.assertEqual((self.line()['state'], os.listdir(self.dir)), ('finished', ['worldsim-rig-tidy.json']))
+
+    def test_only_old_world_sim_lines_go(self):
+        os.makedirs(self.dir)
+
+        def put(name, days, state, project='worldsim', **over):
+            with open(os.path.join(self.dir, f'{project}-{name}.json'), 'w', encoding='utf-8') as f:
+                json.dump(dict({'project': project, 'session': name, 'state': state, 'ts': (self.at - dt.timedelta(days=days)).isoformat()}, **over), f)
+        put('done-new', 0.9, 'finished')
+        put('done-old', 1.1, 'finished')
+        put('run-new', 1.9, 'running')
+        put('run-old', 2.1, 'running')
+        put('job-old', 2.1, 'waiting_job')
+        put('fail-new', 7, 'failed')
+        put('fail-old', 9, 'failed')
+        put('chat-new', 7, 'waiting_chat')
+        put('gary', 99, 'needs_gary')
+        put('odd', 99, 'what')
+        put('ll', 99, 'finished', project='localllm')
+        for name, src in (('worldsim-broken', '{'), ('worldsim-liar', '{"project": "localllm", "state": "finished", "ts": "2026-01-01T00:00:00Z"}')):
+            with open(os.path.join(self.dir, name + '.json'), 'w', encoding='utf-8') as f:
+                f.write(src)
+        self.assertEqual(rl.tidy(self.dir, self.at), ['worldsim-done-old', 'worldsim-fail-old', 'worldsim-job-old', 'worldsim-run-old'])
+        self.assertEqual(rl.tidy(self.dir, self.at), [])
+        self.assertEqual(len(os.listdir(self.dir)), 9)
+        self.assertEqual(rl.tidy(os.path.join(self.dir, 'none')), [])
+
+    def test_clear_and_show(self):
+        self.do('set', '--state', 'needs_gary', '--waits-for', 'merge PR 30')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rl.main(['show', '--folder', self.dir])
+        self.assertIn('World Sim rig | worldsim/rig-tidy | - | needs_gary | merge PR 30 | since 26/12/26 ', out.getvalue())
+        self.do('clear')
+        self.assertEqual(os.listdir(self.dir), [])
+        self.do('clear', want=2)
+
+    def test_the_command_goes_with_run_only(self):
+        for argv in (['run', '--project', 'worldsim', '--session', 's'], ['set', '--project', 'worldsim', '--session', 's', '--state', 'running', '--', 'x']):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                rl.main(argv)
 
 
 class EndOfPush(unittest.TestCase):

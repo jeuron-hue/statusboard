@@ -1,13 +1,16 @@
-"""statusboard alive sender: sends E:\\rig-board\\alive\\*.json (jobs) and
-E:\\rig-board\\sessions\\*.json (Claude sessions) to the Rig tab.
+"""statusboard alive sender: sends E:\\rig-board\\alive\\*.json (jobs),
+E:\\rig-board\\sessions\\*.json (Claude sessions) and E:\\rig-board\\workers\\*.json (who looks
+for work) to the Rig tab.
 
 What it does, in plain words:
 - The rig's job runner keeps one small file per job in E:\\rig-board\\alive, queued jobs too,
   rewrites it every 5 minutes and removes it when the job ends or is cancelled. claude-rig
-  keeps one file per Claude session in E:\\rig-board\\sessions the same way. This file only
-  reads them.
-- Jobs and sessions are two sets, each with its own folder, database door and record of what
-  was sent. A fault in one does not hold up the other.
+  keeps one file per Claude session in E:\\rig-board\\sessions the same way, and one file in
+  E:\\rig-board\\workers that it rewrites each time it looks for work. This file only reads them.
+- Before that it has rig_line.py (kept beside this file) clear old World Sim lines away, since
+  nothing else on the rig does. Without rig_line.py that step is skipped.
+- Jobs, sessions and workers are three sets, each with its own folder, database door and record
+  of what was sent. A fault in one does not hold up the others.
 - It sends a whole set to the statusboard database when anything in it changes, and every
   5 minutes anyway, even when the set is empty. That steady send is how the page tells one
   dead job from a rig that has stopped sending.
@@ -22,7 +25,10 @@ A job file holds: project, job, state ("waiting" or "running"), ts (ISO time wit
 optional progress text of up to 60 characters, such as "1 of 4 months".
 A session file holds: project, session, step, state (queued, running, waiting_job, waiting_chat,
 needs_gary, finished or failed), started, ts, ended (once finished or failed), progress,
-waits_for (a job) and next (what Gary opens next). Only project, session, state and ts are a must.
+waits_for (a job, or the chat and what is asked, or what Gary has to do), next (what Gary opens
+next), worker (who does the work), since (when the baton last passed), start_by (queued only) and
+signs (false when nothing rewrites ts every 5 minutes). Only project, session, state and ts are a must.
+A worker file holds: project, worker, ts (when it last looked for work) and next_look.
 
 Normal use: rig_push.py calls it every minute (at the end of rig_push.py).
 Check by hand:  py rig_alive.py --verbose          (sends if due)
@@ -44,6 +50,7 @@ SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co'
 PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_'  # identifies the project, grants nothing alone
 DEFAULT_ALIVE = r'E:\rig-board\alive'
 DEFAULT_SESSIONS = r'E:\rig-board\sessions'
+DEFAULT_WORKERS = r'E:\rig-board\workers'
 HEARTBEAT_MIN = 5   # the page calls a signal lost after 12 minutes, so this must stay well under
 AHEAD_MIN = 2       # a time further ahead of the rig's own clock than this is not believed
 MAX_ROWS = 50       # the database refuses more in one set
@@ -94,16 +101,20 @@ def text(v, limit):
     return ' '.join(''.join(c if c.isprintable() else ' ' for c in v).split())[:limit].strip()
 
 
-def base(d, now, name, limit, states):
-    """The fields every file must have (project, its own name, state, ts), or None."""
-    if not isinstance(d, dict) or d.get('state') not in states:
+def base(d, now, name, limit, states=None):
+    """The fields every file must have (project, its own name, ts, and state where the set has
+    states), or None."""
+    if not isinstance(d, dict) or (states and d.get('state') not in states):
         return None
     project, own, ts = d.get('project'), d.get(name), parse_ts(d.get('ts'))
     if not isinstance(project, str) or not project or not isinstance(own, str) or not own or ts is None:
         return None
     if ts > now + _dt.timedelta(minutes=AHEAD_MIN):
         return None
-    return {'project': project[:40], name: own[:limit], 'state': d['state'], 'ts': ts.isoformat()}
+    out = {'project': project[:40], name: own[:limit], 'ts': ts.isoformat()}
+    if states:
+        out['state'] = d['state']
+    return out
 
 
 def clean_job(d, now):
@@ -115,26 +126,43 @@ def clean_job(d, now):
 
 
 def clean_session(d, now):
-    """One session with only the agreed fields, or None if it is not usable. A bad time in
-    started or ended drops that field only, so the session still shows."""
+    """One session with only the agreed fields, or None if it is not usable. A bad time other
+    than ts drops that field only, so the session still shows."""
     out = base(d, now, 'session', 60, SESSION_STATES)
     if not out:
         return None
-    for k, limit in (('step', 60), ('progress', 60), ('waits_for', 120), ('next', 120)):
+    for k, limit in (('step', 60), ('progress', 60), ('waits_for', 120), ('next', 120), ('worker', 40)):
         if text(d.get(k), limit):
             out[k] = text(d[k], limit)
-    for k in ('started', 'ended'):
+    for k in ('started', 'ended', 'since'):
         t = parse_ts(d.get(k))
-        if t and t <= now + _dt.timedelta(minutes=AHEAD_MIN) and (k == 'started' or d['state'] in ENDED):
+        if t and t <= now + _dt.timedelta(minutes=AHEAD_MIN) and (k != 'ended' or d['state'] in ENDED):
             out[k] = t.isoformat()
+    start_by = parse_ts(d.get('start_by'))
+    if start_by and d['state'] == 'queued':
+        out['start_by'] = start_by.isoformat()
+    if d.get('signs') is False:
+        out['signs'] = False
     return out
 
 
-# The two sets. arg is the command line option that holds the folder.
+def clean_worker(d, now):
+    """When one worker last looked for work, with only the agreed fields, or None."""
+    out = base(d, now, 'worker', 40)
+    next_look = parse_ts(d.get('next_look')) if out else None
+    if next_look:
+        out['next_look'] = next_look.isoformat()
+    return out
+
+
+# The three sets. arg is the command line option that holds the folder.
 JOBS = {'word': 'jobs', 'log': 'alive', 'arg': 'alive', 'clean': clean_job,
         'rpc': 'board_rig_alive_push_token', 'param': 'p_jobs', 'state': 'alive-push-state.json'}
 SESSIONS = {'word': 'sessions', 'log': 'sessions', 'arg': 'sessions', 'clean': clean_session,
             'rpc': 'board_rig_sessions_push_token', 'param': 'p_sessions', 'state': 'sessions-push-state.json'}
+WORKERS = {'word': 'workers', 'log': 'workers', 'arg': 'workers', 'clean': clean_worker,
+           'rpc': 'board_rig_workers_push_token', 'param': 'p_workers', 'state': 'workers-push-state.json'}
+KINDS = (JOBS, SESSIONS, WORKERS)
 
 
 def read_one(path, now, clean):
@@ -181,7 +209,7 @@ def rows(files):
     """What to send, newest first. When there are more than the database takes, ended sessions
     go first: one that waits on Gary stops signing, so its time alone would drop it."""
     out = sorted(files.values(), key=lambda s: parse_ts(s['ts']), reverse=True)
-    return sorted(out, key=lambda s: s['state'] in ENDED)[:MAX_ROWS]
+    return sorted(out, key=lambda s: s.get('state') in ENDED)[:MAX_ROWS]
 
 
 def due(state, files, now):
@@ -215,11 +243,12 @@ def save_state(path, state):
         json.dump(state, f)
 
 
-def run(argv=None, kinds=(JOBS, SESSIONS)):
+def run(argv=None, kinds=KINDS):
     """Send each set if due. Returns 0 sent or nothing to do, 1 skipped, 2+ failed."""
-    ap = argparse.ArgumentParser(description='Send the rig job signals and Claude sessions to the statusboard Rig tab.', add_help=argv is not None)
+    ap = argparse.ArgumentParser(description='Send the rig job signals, Claude sessions and workers to the statusboard Rig tab.', add_help=argv is not None)
     ap.add_argument('--alive', default=DEFAULT_ALIVE, help='folder of job files')
     ap.add_argument('--sessions', default=DEFAULT_SESSIONS, help='folder of Claude session files')
+    ap.add_argument('--workers', default=DEFAULT_WORKERS, help='folder of worker files')
     ap.add_argument('--home', default=home_dir(), help='folder for token, state and log')
     ap.add_argument('--force', action='store_true', help='send even if not due')
     ap.add_argument('--dry-run', action='store_true', help='show what would be sent, send nothing')
@@ -283,11 +312,23 @@ def failed(a, kind, state_path, state, msg, rc):
     return rc
 
 
+def tidy_lines(folder=DEFAULT_SESSIONS):
+    """Clear old World Sim lines away with rig_line.py, if it is here. Never raises."""
+    try:
+        import rig_line
+        gone = rig_line.tidy(folder)
+        if gone:
+            log(home_dir(), f"sessions: cleared old lines: {', '.join(gone)}", False)
+    except Exception:  # noqa: BLE001 - no rig_line.py yet, or a fault in it: the lines stay
+        pass
+
+
 def run_safely():
     """For rig_push.py: never raise, so the booking push is never affected, and never let a fault
-    in one set keep the other from being sent."""
+    in one set keep the others from being sent."""
     code = 0
-    for kind in (JOBS, SESSIONS):
+    tidy_lines()
+    for kind in KINDS:
         try:
             code = max(code, run(None, (kind,)))
         except Exception as e:  # noqa: BLE001 - a fault here must not stop the rig push

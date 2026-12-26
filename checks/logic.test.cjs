@@ -77,7 +77,7 @@ test('rig statuses', () => {
   assert.deepEqual(st, { 'gate-rerun': 'running', 'chest-b02': 'booked', 'old-job': 'done', lost: 'stale', dropped: 'cancelled' });
   assert.deepEqual(v.shown.map((b) => b.job), ['lost', 'gate-rerun', 'chest-b02']); // by start
   assert.deepEqual(v.finished.map((b) => b.job), ['dropped', 'old-job']);
-  assert.equal(v.holder.job, 'gate-rerun');
+  assert.equal(v.holders[0].job, 'gate-rerun');
   assert.equal(v.freeAt, NOW + 14 * L.HOUR);
 });
 
@@ -100,6 +100,38 @@ test('overlaps only when shared holds and times cross', () => {
   assert.equal(v.clashes.length, 1);
   assert.deepEqual([v.clashes[0].a.job, v.clashes[0].b.job], ['one', 'two']);
   assert.equal(v.clashes[0].e - v.clashes[0].s, L.HOUR);
+});
+
+// Agreed 26/12/26 (relay 863, 864): heavy and heavy-ok in holds.
+test('heavy: clashes with heavy, and with a gpu job that does not allow it', () => {
+  const b = (...holds) => ({ holds });
+  const cases = [
+    [['gpu'], ['gpu'], true], [['fence'], ['8080'], false], [['gpu', 'fence'], ['fence'], true],
+    [['heavy'], ['heavy'], true], [['heavy'], ['gpu'], true], [['heavy'], ['gpu', 'heavy-ok'], false],
+    [['heavy'], ['fence', '8080'], false], [['heavy-ok'], ['heavy-ok'], false], [['heavy-ok'], ['heavy'], false], [['heavy-ok'], ['gpu'], false],
+    [['gpu', 'heavy-ok'], ['gpu', 'heavy-ok'], true], [['gpu', 'heavy', 'heavy-ok'], ['heavy'], true], [['gpu', 'heavy'], ['8080'], false],
+    // an old line with no list, or an empty one, holds everything
+    [[], ['gpu'], true], [[], ['fence'], true], [[], ['heavy'], true], [[], [], true], [[], ['heavy-ok'], false], [[], ['gpu', 'heavy-ok'], true],
+    [['disk'], ['disk'], false],
+  ];
+  cases.forEach(([x, y, want]) => {
+    assert.equal(L.clash(b(...x), b(...y)), want, `${x} against ${y}`);
+    assert.equal(L.clash(b(...y), b(...x)), want, `${y} against ${x}`);
+  });
+  // the same through whole bookings: an old line without holds, and an empty list, still clash with heavy
+  const at = (job, holds) => ({ project: 'a', job, event: 'claim', ts: iso(-1), planned_start: iso(1), eta_end: iso(4), ...(holds ? { holds } : {}) });
+  const n = (...lines) => L.rigView(lines, NOW).clashes.map((c) => `${c.a.job}+${c.b.job}`);
+  assert.deepEqual(n(at('old'), at('tests', ['heavy'])), ['old+tests']);
+  assert.deepEqual(n(at('empty', []), at('tests', ['heavy'])), ['empty+tests']);
+  assert.deepEqual(n(at('chest', ['gpu', 'fence', '8080', 'heavy-ok']), at('tests', ['heavy']), at('timed', ['gpu'])), ['chest+timed', 'tests+timed']);
+});
+
+test('two jobs at once: both are on the rig, on-time ones first, and it is free after the last', () => {
+  const run = (job, eta, holds) => [{ project: 'a', job, event: 'claim', ts: iso(-9), planned_start: iso(-8), eta_end: iso(eta), holds }, { project: 'a', job, event: 'start', ts: iso(-8) }];
+  const v = L.rigView([...run('lost', -3, ['gpu']), ...run('chest', 5, ['gpu', 'heavy-ok']), ...run('tests', 1, ['heavy'])], NOW);
+  assert.deepEqual(v.holders.map((b) => b.job), ['chest', 'tests', 'lost']);
+  assert.equal(v.freeAt, NOW + 5 * L.HOUR);
+  assert.deepEqual(v.clashes.map((c) => `${c.a.job}+${c.b.job}`), ['lost+chest', 'lost+tests']); // chest and tests may run side by side
 });
 
 test('free in for running and stale jobs', () => {
@@ -129,7 +161,7 @@ test('real rig file of 15/12/26: one running booking, six finished', () => {
   const lines = [{"ts": "2026-12-15T05:12:32+00:00", "job": "WO-0012", "event": "start", "holds": ["gpu", "fence", "8080"], "eta_end": "2026-12-15T05:27:32+00:00", "project": "localllm", "planned_start": "2026-12-15T05:12:32+00:00"}, {"ts": "2026-12-15T05:32:00+00:00", "job": "WO-0012", "event": "end", "holds": ["gpu", "fence", "8080"], "eta_end": "2026-12-15T05:32:00+00:00", "project": "localllm", "planned_start": "2026-12-15T05:32:00+00:00"}, {"ts": "2026-12-15T07:21:30+00:00", "job": "redteam-s10d", "event": "claim", "holds": ["fence"], "eta_end": "2026-12-15T07:27:30+00:00", "project": "localllm", "needs_gary": "no", "approved_ts": "2026-12-15T07:21:30+00:00", "planned_start": "2026-12-15T07:21:30+00:00"}, {"ts": "2026-12-15T07:21:30+00:00", "job": "redteam-s10d", "event": "start", "holds": ["fence"], "eta_end": "2026-12-15T07:27:30+00:00", "project": "localllm", "planned_start": "2026-12-15T07:21:30+00:00"}, {"ts": "2026-12-15T07:23:27+00:00", "job": "redteam-s10d", "event": "end", "holds": ["fence"], "eta_end": "2026-12-15T07:23:27+00:00", "project": "localllm", "planned_start": "2026-12-15T07:23:27+00:00"}, {"ts": "2026-12-15T07:27:40+00:00", "job": "walltest-WO-0013", "event": "claim", "holds": ["gpu", "fence", "8080"], "eta_end": "2026-12-15T07:45:40+00:00", "project": "localllm", "needs_gary": "no", "approved_ts": "2026-12-15T07:27:40+00:00", "planned_start": "2026-12-15T07:27:40+00:00"}, {"ts": "2026-12-15T07:27:41+00:00", "job": "walltest-WO-0013", "event": "start", "holds": ["gpu", "fence", "8080"], "eta_end": "2026-12-15T07:45:41+00:00", "project": "localllm", "planned_start": "2026-12-15T07:27:41+00:00"}, {"ts": "2026-12-15T07:34:32+00:00", "job": "gate-rerun-seed2", "event": "claim", "holds": ["gpu", "8080"], "eta_end": "2026-12-15T15:15:41+00:00", "project": "worldsim", "needs_gary": "no", "planned_start": "2026-12-15T07:45:41+00:00"}, {"ts": "2026-12-15T07:37:34+00:00", "job": "walltest-WO-0013", "event": "end", "holds": ["gpu", "fence", "8080"], "eta_end": "2026-12-15T07:37:34+00:00", "project": "localllm", "planned_start": "2026-12-15T07:37:34+00:00"}, {"ts": "2026-12-15T07:37:56+00:00", "job": "undo-WO-0013", "event": "claim", "holds": ["fence"], "eta_end": "2026-12-15T15:21:41+00:00", "project": "localllm", "needs_gary": "no", "approved_ts": "2026-12-15T07:37:56+00:00", "planned_start": "2026-12-15T15:15:41+00:00"}, {"ts": "2026-12-15T07:38:03+00:00", "job": "gate-rerun-seed2", "event": "start", "holds": ["gpu", "8080"], "eta_end": "2026-12-15T15:08:03+00:00", "project": "worldsim", "planned_start": "2026-12-15T07:38:03+00:00"}, {"ts": "2026-12-15T07:40:34+00:00", "job": "undo-WO-0013", "event": "cancel", "holds": ["fence"], "eta_end": "2026-12-15T07:40:34+00:00", "project": "localllm", "planned_start": "2026-12-15T07:40:34+00:00"}, {"ts": "2026-12-15T07:40:35+00:00", "job": "undo-WO-0013", "event": "claim", "holds": ["fence"], "eta_end": "2026-12-15T15:14:03+00:00", "project": "localllm", "needs_gary": "no", "approved_ts": "2026-12-15T07:40:35+00:00", "planned_start": "2026-12-15T15:08:03+00:00"}, {"ts": "2026-12-15T07:59:54+00:00", "job": "chest-go-B02", "event": "claim", "holds": ["gpu", "fence", "8080"], "eta_end": "2026-12-16T02:14:03+00:00", "project": "localllm", "needs_gary": "no", "approved_ts": "2026-12-15T07:59:54+00:00", "planned_start": "2026-12-15T15:14:03+00:00"}, {"ts": "2026-12-15T12:43:40+00:00", "job": "gate-rerun-seed2", "event": "end", "holds": ["gpu", "8080"], "eta_end": "2026-12-15T12:43:40+00:00", "project": "worldsim", "planned_start": "2026-12-15T12:43:40+00:00"}, {"ts": "2026-12-15T12:44:06+00:00", "job": "undo-WO-0013", "event": "start", "holds": ["fence"], "eta_end": "2026-12-15T12:50:06+00:00", "project": "localllm", "planned_start": "2026-12-15T12:44:06+00:00"}, {"ts": "2026-12-15T12:44:06+00:00", "job": "undo-WO-0013", "event": "end", "holds": ["fence"], "eta_end": "2026-12-15T12:44:06+00:00", "project": "localllm", "planned_start": "2026-12-15T12:44:06+00:00"}, {"ts": "2026-12-15T12:44:25+00:00", "job": "chest-go-B02", "event": "start", "holds": ["gpu", "fence", "8080"], "eta_end": "2026-12-15T23:44:25+00:00", "project": "localllm", "planned_start": "2026-12-15T12:44:25+00:00"}];
   const v = L.rigView(lines, Date.parse('2026-12-15T14:00:00Z'));
   assert.deepEqual(v.shown.map((b) => [b.job, b.status]), [['chest-go-B02', 'running']]);
-  assert.equal(v.holder.job, 'chest-go-B02');
+  assert.equal(v.holders[0].job, 'chest-go-B02');
   assert.equal(v.finished.length, 6);
   assert.equal(v.needs.length, 0);
   // end and cancel lines carry eta_end equal to their own ts: the expected end must survive them
@@ -229,6 +261,56 @@ test('claude sessions: order, signs of life, endings', () => {
   }
   assert.equal(view([ses('s', 'finished', -5)]).ended[0].over, true); // no end time given: still ended
   assert.equal(view([ses('x'.repeat(90), 'running', -1, { next: 'y'.repeat(200) })]).open[0].next.length, 120);
+});
+
+test('baton lines: words, since, a late start, and lines nothing signs', () => {
+  const m = (min) => new Date(NOW + min * L.MIN).toISOString();
+  const ses = (state, over) => ({ project: 'localllm', session: 'UI-2', worker: 'claude-rig', state, ts: m(-1), since: m(-22), ...over });
+  const one = (s, sent = -1) => { const v = L.sessionsView({ sessions: [s], writer: { sessions_at: m(sent) } }, NOW); return [...v.open, ...v.ended][0]; };
+  assert.deepEqual(['queued', 'running', 'waiting_job', 'waiting_chat', 'needs_gary', 'finished', 'failed'].map((s) => one(ses(s)).word),
+    ['Queued', 'Working', 'Waiting for a job', 'With a chat', 'Waiting for you', 'Finished', 'Failed']);
+  assert.deepEqual([one(ses('running')).worker, one(ses('running')).since], ['claude-rig', NOW - 22 * L.MIN]);
+  // a file without the new fields keeps its words
+  const old = one(ses('running', { worker: undefined, since: undefined }));
+  assert.deepEqual([old.word, old.worker, old.since, old.late], ['Running', '', NaN, false]);
+  // signs false: never called dead, however old, and only a real false counts
+  assert.equal(one(ses('running', { ts: m(-600), signs: false })).kind, '');
+  assert.equal(one(ses('running', { ts: m(-600), signs: 'no' })).kind, 'lost');
+  assert.equal(one(ses('running', { ts: m(-600) })).kind, 'lost');
+  // a start is late 3 minutes after its time, only while queued, and never when the rig is silent
+  assert.deepEqual([-2, -4].map((x) => one(ses('queued', { start_by: m(x) })).late), [false, true]);
+  assert.equal(one(ses('running', { start_by: m(-60) })).late, false);
+  assert.equal(one(ses('queued', { start_by: m(-20), ts: m(-41) }), -40).late, false);
+  assert.equal(L.hrs(NOW, NOW + L.HOUR), '2000 hrs');
+  assert.equal(L.hrs(NOW - L.DAY, NOW), '14/12/26 2000 hrs');
+});
+
+test('idle line: only with nothing in hand, and never idle once the looks stop', () => {
+  const m = (min) => new Date(NOW + min * L.MIN).toISOString();
+  const kinds = (look, states = [], sent = -1, next) => {
+    const sessions = states.map(([state, over], i) => ({ project: 'localllm', session: 's' + i, worker: 'claude-rig', state, ts: m(-1), ...over }));
+    const d = { sessions, workers: [{ project: 'localllm', worker: 'claude-rig', ts: m(look), next_look: next }], writer: { sessions_at: m(sent), workers_at: m(sent) } };
+    return L.workersView(d, NOW, L.sessionsView(d, NOW)).map((w) => w.kind + (w.queued ? ' queued' : ''));
+  };
+  assert.deepEqual(kinds(-3), ['idle']);
+  assert.deepEqual(kinds(-12), ['idle']); // 5 minutes to the next look and 7 to spare
+  assert.deepEqual(kinds(-13), ['stopped']);
+  assert.deepEqual(kinds(-40, [], -1, m(-5)), ['idle']); // its own next look decides
+  assert.deepEqual(kinds(-40, [], -1, m(-8)), ['stopped']);
+  // with work in hand there is no line; with a chat, a job or Gary the worker itself is idle
+  assert.deepEqual(kinds(-3, [['running']]), []);
+  assert.deepEqual(kinds(-3, [['queued']]), []);
+  assert.deepEqual(kinds(-40, [['running']]), []);
+  assert.deepEqual(kinds(-3, [['waiting_chat'], ['waiting_job'], ['needs_gary'], ['finished']]), ['idle']);
+  // queued work can't start when nothing looks for it
+  assert.deepEqual(kinds(-40, [['queued']]), ['stopped queued']);
+  // a hand-opened window or World Sim's thread is not this worker; a line that names none may be
+  assert.deepEqual(kinds(-3, [['running', { worker: 'claude-rig window' }], ['running', { project: 'worldsim' }]]), ['idle']);
+  assert.deepEqual(kinds(-3, [['running', { worker: undefined }]]), []);
+  // the rig stopped sending: not idle, not stopped either
+  assert.deepEqual(kinds(-42, [], -40), ['quiet']);
+  assert.deepEqual(kinds(-60, [], -40), ['stopped']);
+  for (const d of [null, {}, { workers: 'x' }, { workers: [null, 5, {}, { worker: 'a' }], writer: null }]) assert.deepEqual(L.workersView(d, NOW, L.sessionsView(d, NOW)), []);
 });
 
 test('a failed session needs Gary while the rig still sends it, then folds', () => {

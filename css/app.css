@@ -71,6 +71,7 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
 .readout.r-warn{background:var(--block-soft);border-color:var(--watch)} .readout.r-warn b,.readout.r-warn small{color:var(--watch)}
 .readout.r-stop{background:var(--fail-soft);border-color:var(--fail)} .readout.r-stop b,.readout.r-stop small{color:var(--fail)}
 .fresh{font-size:13px;line-height:18px;color:var(--ink-muted);margin:8px 2px 0}
+.fresh.late{color:var(--watch);font-weight:600}
 .fresh button{min-height:36px;padding:0 10px;font-size:13px;margin-left:6px}
 section{margin-top:16px}
 .note{background:var(--accent-2-soft);border:1px solid var(--accent-2);border-radius:6px;padding:12px;margin-top:12px;font-size:13px;line-height:18px}
@@ -137,6 +138,7 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
 /* a Claude session's row in the jobs table: tinted, with a tag by its name; free text from the rig wraps anywhere, so one long word can't push the table off the page */
 .ses td{background:var(--idle-soft)}
 .kind{display:block;width:fit-content;margin:2px 0;font-size:11px;line-height:16px;padding:0 6px;border:1px solid var(--line-strong);border-radius:4px;white-space:nowrap}
+.work{display:block}
 .words{overflow-wrap:anywhere;min-width:7em}
 .wide{min-width:12em}
 .words small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px}

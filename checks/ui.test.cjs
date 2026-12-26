@@ -34,6 +34,9 @@ function sampleData(now) {
   };
 }
 
+// A time as the page writes it, in Singapore.
+const L8 = (ms) => { const p = new Date(ms + 8 * H).toISOString(); return `${p.slice(8, 10)}/${p.slice(5, 7)}/${p.slice(2, 4)} ${p.slice(11, 13)}${p.slice(14, 16)} hrs`; };
+
 function fakeSupabase(opts) {
   const calls = { signIn: [], signOut: 0, rpc: [] };
   let session = opts.signedIn ? { user: { id: 'u' } } : null;
@@ -187,13 +190,13 @@ test('Rig tab: last seen alive in each state', () => {
     assert.match(text(d.getElementById('r-table')), /not that it is getting anywhere/);
     assert.equal(text(d.getElementById('r-note')), '');
     // the card on top says it too
-    assert.match(text(d.getElementById('r-readouts')), /^Rig now pilot Local LLM, seen 3 min ago /);
+    assert.match(text(d.getElementById('r-readouts')), /^Rig now 3 jobs pilot, Local LLM, seen 3 min ago crashed, Local LLM, no sign of life by-hand, Local LLM /);
     // finished jobs have no such column, whatever signal was left behind
     assert.equal(d.querySelectorAll('#r-done td').length, 10);
     assert.equal(d.querySelector('#r-done td.alive'), null);
 
-    // the runner removed pilot's file, and the job on the rig now is the crashed one
-    data.rig.lines = [...job('crashed', true), ...job('pilot', true)];
+    // the runner removed pilot's file, and one crashed job is alone on the rig
+    data.rig.lines = [...job('crashed', true), ...job('pilot', false)];
     data.rig.alive = [sig('crashed', -32, 'running')];
     d.querySelector('#r-fresh button').click();
     await settle();
@@ -203,6 +206,7 @@ test('Rig tab: last seen alive in each state', () => {
     assert.ok(card.classList.contains('r-stop'));
 
     // the rig itself stopped sending 40 minutes ago: say that, and call no live job dead
+    data.rig.lines = [...job('crashed', true), ...job('pilot', true)];
     data.rig.writer = { pushed_at: m(-45), alive_at: m(-40) };
     data.rig.alive = [sig('crashed', -80, 'running'), sig('pilot', -43, 'running')];
     d.querySelector('#r-fresh button').click();
@@ -288,6 +292,110 @@ test('Rig tab: Claude sessions in each state, in the jobs table', () => {
     assert.equal(d.getElementById('r-done-wrap').hidden, true);
     assert.ok(c.classList.contains('zero'));
     assert.equal(text(d.getElementById('r-note')), '');
+  });
+});
+
+// Gary, 26/12/26: "claude-rig gets its own separate line", and World Sim's rig threads theirs.
+test('Rig tab: a line per piece of rig work says who has the baton and since when', () => {
+  const now = Date.now();
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const hrs = (min) => { const p = new Date(now + min * 60e3 + 8 * H).toISOString(); const day = (x) => new Date(x + 8 * H).toISOString().slice(0, 10); return (day(now + min * 60e3) === day(now) ? '' : `${p.slice(8, 10)}/${p.slice(5, 7)}/${p.slice(2, 4)} `) + `${p.slice(11, 13)}${p.slice(14, 16)} hrs`; };
+  const data = sampleData(now);
+  const line = (session, state, over) => ({ project: 'localllm', session, step: '3a', worker: 'claude-rig', state, started: m(-90), ts: m(-2), since: m(-22), ...over });
+  data.rig = { now: m(0), last_received: null, writer: { pushed_at: m(-1), alive_at: m(-1), sessions_at: m(-1), workers_at: m(-1) }, alive: [],
+    lines: [{ project: 'localllm', job: 'ui2-live-2', event: 'claim', ts: m(-30), planned_start: m(20), eta_end: m(80), holds: ['gpu', 'fence', '8080'] }],
+    sessions: [
+      line('UI-2', 'running'), line('UI-3', 'queued', { start_by: m(5) }), line('UI-4', 'queued', { start_by: m(-9) }),
+      line('UI-5', 'waiting_job', { waits_for: 'localllm/ui2-live-2' }), line('UI-1', 'waiting_chat', { waits_for: 'UI-1: is the button right?' }),
+      line('CH-1', 'needs_gary', { waits_for: 'open the Chrome window' }), line('RT-1', 'finished', { ended: m(-22), next: 'Open CH-1' }),
+      line('rig-tidy', 'running', { project: 'worldsim', worker: 'World Sim rig', step: 'pytest', ts: m(-300), signs: false, progress: '4 of 5' })],
+    workers: [{ project: 'localllm', worker: 'claude-rig', ts: m(-3), next_look: m(2) }] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const rows = (id) => Object.fromEntries([...d.querySelectorAll(`#${id} tbody tr.ses`)].map((tr) => {
+      const c = Object.fromEntries([...tr.querySelectorAll('td')].map((td) => [td.dataset.l, text(td)]));
+      return [c.Session, c];
+    }));
+    const r = rows('r-table');
+    const since = `Since ${hrs(-22)} (22 min)`;
+    const st = (k) => r[k].Status;
+    // the worker first, then the piece of work and its step
+    assert.deepEqual(Object.keys(r).sort(), ['UI-1', 'UI-2', 'UI-3', 'UI-4', 'UI-5', 'CH-1'].map((s) => `claude-rig ${s}, step 3a Claude session`).concat('World Sim rig rig-tidy, step pytest Claude session').sort());
+    const k = (s) => `claude-rig ${s}, step 3a Claude session`;
+    assert.equal(st(k('UI-2')), `Working ${since}`);
+    assert.equal(st(k('UI-3')), `Queued ${since} Starts by ${hrs(5)}`);
+    assert.equal(st(k('UI-4')), `Queued ${since} Not started by ${hrs(-9)}`);
+    assert.equal(st(k('UI-5')), `Waiting for a job Waits for localllm/ui2-live-2 ${since}`);
+    assert.equal(st(k('UI-1')), `With a chat UI-1: is the button right? ${since}`);
+    assert.equal(st(k('CH-1')), `Waiting for you For you: open the Chrome window ${since}`);
+    assert.equal(r[k('CH-1')]['Needs you'], 'Yes');
+    // nothing signs World Sim's line, and it is 5 hours old: it says when, never "No sign of life"
+    const ws = r['World Sim rig rig-tidy, step pytest Claude session'];
+    assert.equal(ws.Project, 'World Sim');
+    assert.equal(ws.Status, `Working ${since}`);
+    assert.match(ws['Last seen'], /^Updated \d\d\/\d\d\/\d\d \d{4} hrs 4 of 5$/);
+    // the time it ended says it all for a finished one
+    assert.equal(rows('r-done')[k('RT-1')].Status, `Finished Open next: Open CH-1 Last seen ${L8(now - 2 * 60e3)}`);
+    // claude-rig has work in hand, so no idle line
+    assert.equal(text(d.getElementById('r-workers')), '');
+
+    const again = async () => { d.querySelector('#r-fresh button').click(); await settle(); return d.getElementById('r-workers'); };
+    data.rig.sessions = [line('UI-1', 'waiting_chat')];
+    assert.equal(text(await again()), `claude-rig idle, last looked ${hrs(-3)}`);
+    data.rig.workers = [{ project: 'localllm', worker: 'claude-rig <b>', ts: m(-40) }];
+    let box = await again();
+    assert.equal(text(box), `claude-rig <b> has not looked for work since ${hrs(-40)}.`);
+    assert.ok(box.querySelector('.late'));
+    data.rig.sessions = [line('UI-3', 'queued', { worker: undefined })];
+    assert.match(text(await again()), /, so its queued work may not start\.$/);
+    data.rig.writer.workers_at = m(-38);
+    data.rig.sessions = [];
+    assert.match(text(await again()), /last looked .* The rig has stopped sending/);
+    data.rig.workers = undefined; // a database without the new part
+    assert.equal(text(await again()), '');
+  });
+});
+
+test('Rig tab: two jobs side by side, and a job past its end', () => {
+  const now = Date.now();
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const data = sampleData(now);
+  const run = (project, job, holds, eta) => [{ project, job, event: 'claim', ts: m(-90), planned_start: m(-60), eta_end: m(eta), holds }, { project, job, event: 'start', ts: m(-60), eta_end: m(eta) }];
+  data.rig = { now: m(0), writer: { pushed_at: m(-1), alive_at: m(-1) }, sessions: [],
+    alive: [{ project: 'localllm', job: 'chest', state: 'running', ts: m(-3) }],
+    lines: [...run('localllm', 'chest', ['gpu', 'fence', '8080', 'heavy-ok'], 200), ...run('worldsim', 'pytest', ['heavy'], 10)] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const cards = () => [...d.querySelectorAll('#r-readouts .readout')];
+    const at = (min) => new Date(now + min * 60e3 + 8 * H).toISOString().slice(11, 16).replace(':', '');
+    assert.equal(text(cards()[0]), 'Rig now 2 jobs chest, Local LLM, seen 3 min ago pytest, World Sim');
+    assert.match(text(cards()[1]), new RegExp(`^Free from ${at(200)} hrs `));
+    const rows = () => [...d.querySelectorAll('#r-table tbody tr')].map(text);
+    assert.equal(rows().length, 2);
+    assert.ok(rows().every((r) => / Running /.test(r) && !/Overlaps/.test(r)));
+    assert.match(rows()[0], /gpu, fence, 8080, heavy-ok/);
+    const again = async () => { d.querySelector('#r-fresh button').click(); await settle(); };
+
+    // one of the two lost: the card turns red and says which
+    data.rig.alive[0].ts = m(-30);
+    await again();
+    assert.ok(cards()[0].classList.contains('r-stop'));
+    assert.match(text(cards()[0]), /chest, Local LLM, no sign of life pytest, World Sim$/);
+
+    // the same pair without heavy-ok is a real clash, on both rows
+    data.rig.lines = [...run('localllm', 'timed', ['gpu'], 200), ...run('worldsim', 'pytest', ['heavy'], 10)];
+    await again();
+    assert.match(rows()[0], /Overlaps pytest/);
+    assert.match(rows()[1], /Overlaps timed/);
+
+    // still running past its expected end: the rig is not called free
+    data.rig.lines = run('worldsim', 'pytest', ['heavy'], -10);
+    await again();
+    assert.equal(text(cards()[0]), 'Rig now pytest World Sim');
+    assert.equal(text(cards()[1]), 'Free from Not known pytest is at or past its expected end');
+    data.rig.lines = [];
+    await again();
+    assert.equal(text(cards()[1]), 'Free from Now No live bookings left');
   });
 });
 
