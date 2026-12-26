@@ -294,7 +294,7 @@ test('Rig tab: Claude sessions in each state, in the jobs table', () => {
     data.rig.sessions = [];
     d.querySelector('#r-fresh button').click();
     await settle();
-    assert.deepEqual([rowsIn(d, OPEN).length, said(d), text(d.getElementById('r-queued'))], [0, 'Nothing is running now.', 'Queued 0 waiting']);
+    assert.deepEqual([rowsIn(d, OPEN).length, said(d), text(d.getElementById('r-queued'))], [0, 'Nothing was running when the rig last sent.', 'Queued 0 waiting']);
     assert.equal(d.getElementById('r-done'), null);
     assert.ok(c.classList.contains('zero'));
     assert.equal(text(d.getElementById('r-note')), '');
@@ -351,6 +351,17 @@ test('Rig tab: three sections in one table, Finished folded until he opens it', 
     assert.equal(text(d.querySelector('#r-readouts .readout')), 'Rig now Free Nothing booked claude-rig is on RB-1 Claude session RT-1 is running');
     assert.equal(text(d.querySelector('#r-baton .sec')), 'Baton 2 sessions running, 1 with no sign of life');
     assert.equal(d.getElementById('r-done-sum'), null);
+
+    // the rig went down 20 minutes ago (26/12/26, its first crash): nothing is called running
+    data.rig.writer = { pushed_at: m(-21), alive_at: m(-20), sessions_at: m(-20), workers_at: m(-20) };
+    data.rig.sessions = [ses('RB-1', 'running', { ts: m(-22) })];
+    await again();
+    assert.equal(text(d.querySelector('#r-baton .sec')), 'Baton not known, 1 session open when the rig last sent');
+    assert.equal(text(d.querySelector('#r-readouts .readout')), 'Rig now Free Nothing booked');
+    data.rig.sessions = [];
+    await again();
+    assert.equal(text(d.querySelector('#r-baton .sec')), 'Baton not known, the rig has stopped sending');
+    assert.equal(said(d), 'Nothing was running when the rig last sent.');
   });
 });
 

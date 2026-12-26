@@ -367,6 +367,10 @@ test('what is running is counted once, and lost ones apart', () => {
   // no sign of life is never counted as running
   assert.equal(words(run('chest'), [ses('RB-1', 'running', { ts: iso(-1) })], 'chest'), '0 running, 2 with no sign of life');
   assert.equal(words(run('chest', { eta_end: iso(-1.5) }), []), '0 running, 1 past its end');
+  // the rig has stopped sending: what was open is said, never that it runs
+  const n = rows(run('chest'), []).running;
+  assert.equal(L.runningText(n, true), 'not known, 1 job open when the rig last sent');
+  assert.equal(L.runningText({ jobs: 0, sessions: 0, lost: 0, stale: 0 }, true), 'not known, the rig has stopped sending');
   // a queued line stays queued though the job it waits for runs
   const r = rows(run('chest'), [ses('Q', 'queued', { waits_for: 'localllm/chest' })]);
   assert.deepEqual([r.baton.length, r.queued.map((x) => x.s.session)], [1, ['Q']]);

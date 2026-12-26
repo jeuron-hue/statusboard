@@ -2,6 +2,9 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.11.1, 26/12/26 1500 hrs
+- Rig tab: when the rig has stopped sending for over 12 minutes, Baton no longer counts work as running. It says "not known" and what was open when the rig last sent, and Rig now no longer names a session as working.
+
 ## v0.11.0, 26/12/26 1445 hrs
 - Rig tab: the table has three sections, Baton, Queued and Finished. Baton and Queued are always open. Finished is folded, and opens and closes on a press.
 - Baton holds what is running now, then what else has started: lines that need you, bookings past their end and lines with a chat. Its heading counts what is running, such as "2 jobs running" or "1 job and 1 session running". A job or session with no sign of life is counted apart.
