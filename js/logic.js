@@ -24,6 +24,14 @@
 // session can have several rows (the database keeps them, migration 0009). A failure the rig still
 // sends (open, migration 0010) is not dealt with: it stays in the open table and needs Gary until
 // the session runs again or the rig drops its file. Then it folds with the rest.
+// Baton rules (26/12/26, one format for Local LLM and World Sim, relay 863 to 866): a session file
+// may name its worker (claude-rig, claude-rig window, World Sim rig). Its row then reads the worker
+// first, then the piece of work, then who has the baton, which is the state plus waits_for, and
+// since when. signs false means nothing rewrites its time, so it is never called dead. A file with
+// no worker shows as before. A worker that looks for work by itself also has a line for when it has
+// nothing to do (workersView): idle, or that its looks have stopped, never idle without a fresh look.
+// Holds (same day): heavy is a job that needs the processor or memory, heavy-ok on a gpu booking
+// lets heavy work run beside it. See clash. So two jobs can rightly run at once.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -39,6 +47,8 @@
   const RIG_STALE_AFTER = HOUR;
   const WRITER_QUIET = 2 * HOUR;
   const ALIVE_LOST = 12 * MIN;
+  const LOOK_EVERY = 5 * MIN; // how often a worker looks for work when its file does not say
+  const START_GRACE = 3 * MIN; // a start takes this long to reach the page
 
   const STATE = { needs_you: ['Needs you', 0], blocked: ['Blocked', 1], on_track: ['On track', 2], idle: ['Idle', 3] };
   const PROJECTS = { localllm: ['Local LLM', 0], worldsim: ['World Sim', 1] };
@@ -50,12 +60,17 @@
     waiting_chat: ['Waiting for a chat', false, 4], queued: ['Queued', true, 5], failed: ['Failed', false, 6], finished: ['Finished', false, 6],
   };
 
+  // The same states on a line that names its worker, where they say who has the baton.
+  const BATON = { running: 'Working', waiting_chat: 'With a chat' };
+
   // ---------- time, always Singapore ----------
   const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Singapore', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   function parts(ms) { const o = {}; for (const p of fmt.formatToParts(new Date(ms))) o[p.type] = p.value; return o; }
   const dstr = (ms) => { const p = parts(ms); return `${p.day}/${p.month}/${p.year}`; };
   const hstr = (ms) => { const p = parts(ms); return `${p.hour}${p.minute}`; };
   const dt = (ms) => `${dstr(ms)} ${hstr(ms)} hrs`;
+  // The hour alone when it is the same day in Singapore as now, else with the date.
+  const hrs = (ms, now) => (dstr(ms) === dstr(now) ? `${hstr(ms)} hrs` : dt(ms));
   const sgtHour = (ms) => Number(parts(ms).hour);
   // A bare date (2026-12-27) means the end of that day in Singapore.
   const t = (s) => {
@@ -159,7 +174,15 @@
     const done = actualEnd(b);
     return [s, Number.isFinite(done) ? done : b.eta];
   }
-  const ALL_HOLDS = ['gpu', 'fence', '8080'];
+  // What two bookings can clash on. A booking that lists nothing is read as holding the whole rig,
+  // since old lines came without a list. heavy-ok is a permission, not a thing held.
+  const ALL_HOLDS = ['gpu', 'fence', '8080', 'heavy'];
+  const holdsOf = (b) => (b.holds.length ? b.holds : ALL_HOLDS);
+  function clash(a, b) {
+    const x = holdsOf(a), y = holdsOf(b);
+    const crowds = (p, q) => p.includes('heavy') && q.includes('gpu') && !q.includes('heavy-ok');
+    return ALL_HOLDS.some((h) => x.includes(h) && y.includes(h)) || crowds(x, y) || crowds(y, x);
+  }
   function overlaps(list) {
     const L = list.filter((b) => live(b.status));
     const out = [];
@@ -168,9 +191,7 @@
       if (![a1, a2, b1, b2].every(Number.isFinite)) continue;
       const s = Math.max(a1, b1), e = Math.min(a2, b2);
       if (e <= s) continue;
-      const hi = L[i].holds.length ? L[i].holds : ALL_HOLDS;
-      const hj = L[j].holds.length ? L[j].holds : ALL_HOLDS;
-      if (!hi.some((h) => hj.includes(h))) continue;
+      if (!clash(L[i], L[j])) continue;
       out.push({ s, e, a: L[i], b: L[j] });
     }
     return out;
@@ -189,11 +210,13 @@
     const sorted = [...list].sort((a, b) => startOf(a) - startOf(b) || a.order - b.order);
     const shown = sorted.filter((b) => live(b.status));
     const finished = sorted.filter((b) => !live(b.status)).reverse();
-    const holder = shown.find((b) => b.status === 'running' || (b.status === 'stale' && b.started)) || null;
+    // Everything on the rig now, jobs that keep to their time first. More than one is right when
+    // their holds don't clash.
+    const holders = [...shown.filter((b) => b.status === 'running'), ...shown.filter((b) => b.status === 'stale' && b.started)];
     const ends = shown.map((b) => span(b)[1]).filter(Number.isFinite);
     const freeAt = ends.length ? Math.max(now, ...ends) : now;
     const needs = shown.filter(waitsOnGary);
-    return { list, shown, finished, clashes, holder, freeAt, needs };
+    return { list, shown, finished, clashes, holders, freeAt, needs };
   }
   // Alive signals as board_rig returns them: one per job, plus when the rig last sent the set
   // (alive_at, null until its first send). at is the moment they were read, by the server's clock.
@@ -233,10 +256,13 @@
       if (!s || typeof s !== 'object' || !Object.hasOwn(SESSION, s.state)) return;
       const ts = t(s.ts);
       const [word, signs, rank] = SESSION[s.state];
-      const kind = signs && Number.isFinite(ts) ? signKind(ts, set) : '';
+      const kind = signs && s.signs !== false && Number.isFinite(ts) ? signKind(ts, set) : '';
+      const worker = str(s.worker, 40);
+      const startBy = s.state === 'queued' ? t(s.start_by) : NaN;
       const stuck = s.state === 'failed' && s.open === true;
       all.push({
-        project: str(s.project, 40) || '?', session: str(s.session, 60) || '?', step: str(s.step, 60), state: s.state, word, kind, ts,
+        project: str(s.project, 40) || '?', session: str(s.session, 60) || '?', step: str(s.step, 60), state: s.state, word: (worker && BATON[s.state]) || word, kind, ts,
+        worker, since: t(s.since), startBy, late: !set.quiet && at - startBy > START_GRACE,
         started: t(s.started), ended: t(s.ended), over: s.state === 'finished' || s.state === 'failed', needs: s.state === 'needs_gary' || stuck,
         progress: str(s.progress, 60), waitsFor: str(s.waits_for, 120), next: str(s.next, 120), rank: stuck ? 0 : kind === 'lost' ? 1 : rank,
       });
@@ -245,6 +271,29 @@
     all.sort((a, b) => a.rank - b.rank || when(b) - when(a) || a.session.localeCompare(b.session));
     const open = all.filter((s) => !s.over || s.needs);
     return { open, ended: all.filter((s) => s.over && !s.needs), needs: open.filter((s) => s.needs), sent, quiet: set.quiet };
+  }
+  // The workers that look for work by themselves and have none in hand, one small line each:
+  //   idle     looked when it should have
+  //   stopped  the next look is well overdue. Said for one with work queued too, which can't start.
+  //   quiet    the rig stopped sending while it still looked, so nobody can tell
+  // A session with no worker named may be this one's, so it is not called idle beside it.
+  function workersView(data, at, ses) {
+    const sent = t(data && data.writer && data.writer.workers_at);
+    const quiet = isQuiet(sent, at);
+    const out = [];
+    (data && Array.isArray(data.workers) ? data.workers : []).forEach((w) => {
+      const ts = w && typeof w === 'object' ? t(w.ts) : NaN;
+      const worker = str(w && w.worker, 40);
+      if (!worker || !Number.isFinite(ts)) return;
+      const next = t(w.next_look);
+      const due = next > ts ? next : ts + LOOK_EVERY;
+      const kind = (quiet ? sent : at) - due > ALIVE_LOST - LOOK_EVERY ? 'stopped' : quiet ? 'quiet' : 'idle';
+      const mine = ses.open.filter((s) => s.project === str(w.project, 40) && (s.worker === worker || !s.worker));
+      const queued = mine.some((s) => s.state === 'queued');
+      if (mine.some((s) => s.state === 'running') || (queued && kind !== 'stopped')) return;
+      out.push({ worker, ts, kind, queued });
+    });
+    return out.sort((a, b) => a.worker.localeCompare(b.worker));
   }
   // The Rig tab's one table, as rows of { b: booking } or { s: session }.
   // open: sessions that need Gary, then the live bookings by start, each with the sessions that
@@ -471,9 +520,9 @@
 
   const api = {
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
-    dstr, hstr, dt, sgtHour, t, dur, ago,
+    dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
-    bookings, status, live, actualEnd, span, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, sessionsView, rigRows, agoText, pname, pidx,
+    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, sessionsView, workersView, rigRows, agoText, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,

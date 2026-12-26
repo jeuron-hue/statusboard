@@ -2,6 +2,19 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.10.0, 26/12/26 1231 hrs
+- Rig tab: every piece of work on the rig can have its own line that names who does it, for Local LLM and World Sim alike. The line reads the worker first (claude-rig, claude-rig window or World Sim rig), then the piece of work and its step, then who has the baton and since when: Queued, Working, Waiting for a job, With a chat (which one, and what is asked), Waiting for you, or Finished.
+- A queued line says by when it starts. If that time passes with no start, it says so in red.
+- A line that nothing keeps signing shows when it was last updated, and never reads "No sign of life".
+- When claude-rig has nothing queued or running, a small line above the table says it is idle and when it last looked for work. If its looks have stopped, the line says that instead.
+- Lines sent the older way look as they did, in the same one table.
+- Bookings can hold "heavy", for a job that keeps a core busy or needs a lot of memory. "heavy-ok" on a GPU booking lets heavy work run beside it. "Overlaps" now shows only for two bookings that really can't run together.
+- With two jobs on the rig at once, Rig now says how many and names each one. Before, it named only one.
+- Free from says "Not known" while a job on the rig is past its expected end. Before, it said the rig was free.
+- Database record: supabase/migrations 0011 (the new fields, and when each worker last looked). The page works before and after it.
+- Rig: tools/rig_alive.py sends the new fields and the workers' last looks, and clears old World Sim lines. New tools/rig_line.py writes a line with one command, and can keep it alive while a long command runs. rig_push.py is unchanged.
+- Tests for each kind of line, the idle line, the clash rules, two jobs at once, the sender and the new helper.
+
 ## v0.9.4, 25/12/26 1601 hrs
 - Rig tab: a Claude session that failed stays in the open table, reads Failed and says Yes under Needs you, until it runs again or Local LLM's side clears it. It counts in the Needs you box and in the Rig tab's colour and number. After that it folds under Show finished with the older failures.
 - A failed session's small text starts with "Note" instead of "Open next", since it says what happened. Finished sessions keep "Open next".
