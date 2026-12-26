@@ -2,6 +2,12 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.11.2, 26/12/26 1516 hrs
+- Rig tab: Baton holds only what is running now. Failed work that needs you is on top of Finished, and the folded heading says so, such as "81, 17 failed, 2 need you".
+- Sessions that wait for you, for a chat or for a job are in Queued with their status as before, and so are bookings whose time passed with no start.
+- The line that says claude-rig is idle, or that its looks have stopped, is in Queued.
+- The Needs you box names everything that needs you, not only the first.
+
 ## v0.11.1, 26/12/26 1500 hrs
 - Rig tab: when the rig has stopped sending for over 12 minutes, Baton no longer counts work as running. It says "not known" and what was open when the rig last sent, and Rig now no longer names a session as working.
 

@@ -1,6 +1,6 @@
 {
   "name": "statusboard",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "private": true,
   "description": "Gary's phone status board: project progress, the shared rig bookings, the rig news and who can message whom on the relay.",
   "scripts": {

@@ -319,10 +319,11 @@ test('a failed session needs Gary while the rig still sends it, then folds', () 
   const view = (sessions, sent = 0) => { const ses = L.sessionsView({ sessions, writer: { sessions_at: iso(sent) } }, NOW); return { ses, r: L.rigRows(v, ses, NOW) }; };
   const sessions = (list) => list.filter((x) => x.s).map((x) => [x.s.session, x.s.state, x.s.needs]);
   let x = view([s('RT-1', 'failed', -9), s('RT-1', 'failed', -2, { open: true }), s('run', 'running', 0), s('ask', 'needs_gary', -3)]);
-  assert.deepEqual(sessions(x.r.baton), [['run', 'running', false], ['RT-1', 'failed', true], ['ask', 'needs_gary', true]]);
-  assert.equal(x.r.baton.find((r) => r.s && r.s.needs).s.ended, NOW - 2 * L.HOUR); // the newest attempt, not the old one
-  assert.deepEqual(sessions(x.r.done), [['RT-1', 'failed', false]]);
-  assert.equal(x.r.failed, 1); // the line counts what is folded under it
+  assert.deepEqual(sessions(x.r.baton), [['run', 'running', false]]); // only what runs
+  assert.deepEqual(sessions(x.r.queued), [['ask', 'needs_gary', true]]);
+  assert.equal(x.r.done[0].s.ended, NOW - 2 * L.HOUR); // the newest attempt, not the old one
+  assert.deepEqual(sessions(x.r.done), [['RT-1', 'failed', true], ['RT-1', 'failed', false]]); // the one that needs him on top
+  assert.deepEqual([x.r.failed, x.r.needs], [2, 1]); // the heading counts what is folded under it
   assert.deepEqual(x.ses.needs.map((n) => n.session), ['RT-1', 'ask']);
   // the rig stopped sending hours ago: that is not dealt with
   assert.equal(view([s('RT-1', 'failed', -9, { open: true })], -8).ses.needs.length, 1);
@@ -334,21 +335,23 @@ test('a failed session needs Gary while the rig still sends it, then folds', () 
   assert.deepEqual([sessions(x.r.baton), x.ses.needs.length], [[], 0]);
 });
 
-test('three sections: what runs first, a session under the job it waits for, ended ones newest first', () => {
+// Gary, 26/12/26: "the failed shouldnt be in the baton? the baton is a sacred place"
+test('three sections: only what runs in the baton, ended ones newest first', () => {
   const ses = (session, state, h, over) => ({ project: 'localllm', session, state, ts: iso(h), ...over });
   const v = L.rigView(RIG, NOW);
   const rows = (sessions) => L.rigRows(v, L.sessionsView({ sessions, writer: { sessions_at: iso(0) } }, NOW), NOW);
   const names = (list) => list.map((r) => (r.b ? r.b.job : r.s.session));
   const r = rows([ses('run', 'running', 0), ses('by-key', 'waiting_job', 0, { waits_for: 'worldsim/gate-rerun' }), ses('by-name', 'waiting_job', 0, { waits_for: 'chest-b02' }),
     ses('other-project', 'waiting_job', 0, { waits_for: 'gate-rerun' }), ses('gary', 'needs_gary', -9, { waits_for: 'localllm/chest-b02' }),
-    ses('broke', 'failed', -2, { ended: iso(-2) }), ses('done', 'finished', -10, { ended: iso(-10) }), ses('no-end', 'finished', -0.5)]);
-  // running, then what needs Gary, the stale booking, and a line whose job is not on the board
-  assert.deepEqual(names(r.baton), ['gate-rerun', 'by-key', 'run', 'gary', 'lost', 'other-project']);
-  assert.deepEqual(names(r.queued), ['chest-b02', 'by-name']);
-  assert.deepEqual([r.next, r.running], [1, { jobs: 1, sessions: 1, lost: 0, stale: 0 }]); // by-key goes with its job
-  assert.deepEqual(names(r.done), ['no-end', 'dropped', 'broke', 'done', 'old-job']);
-  assert.equal(r.failed, 1);
-  assert.deepEqual([names(rows([]).baton), names(rows([]).queued)], [['gate-rerun', 'lost'], ['chest-b02']]);
+    ses('chat', 'waiting_chat', -1), ses('under', 'running', 0, { waits_for: 'gate-rerun', project: 'worldsim' }), ses('broke', 'failed', -2, { ended: iso(-2) }), ses('needs-him', 'failed', -11, { ended: iso(-11), open: true }), ses('done', 'finished', -10, { ended: iso(-10) }), ses('no-end', 'finished', -0.5)]);
+  assert.deepEqual(names(r.baton), ['gate-rerun', 'under', 'run']); // lost was booked but never started
+  assert.ok(r.baton.every((x) => (x.b ? x.b.started : x.s.state === 'running')));
+  // what waits for him, what starts next with the session tied to it, then the other waiting lines
+  assert.deepEqual(names(r.queued), ['gary', 'lost', 'chest-b02', 'by-name', 'by-key', 'other-project', 'chat']);
+  assert.deepEqual([r.waiting, r.running], [6, { jobs: 1, sessions: 1, lost: 0, stale: 0 }]); // by-name goes with its job, under with gate-rerun
+  assert.deepEqual(names(r.done), ['needs-him', 'no-end', 'dropped', 'broke', 'done', 'old-job']);
+  assert.deepEqual([r.failed, r.needs], [2, 1]);
+  assert.deepEqual([names(rows([]).baton), names(rows([]).queued)], [['gate-rerun'], ['lost', 'chest-b02']]);
 });
 
 test('what is running is counted once, and lost ones apart', () => {
@@ -384,7 +387,7 @@ test('queued: in the order they will start, and what a booking waits for', () =>
   const v = L.rigView(lines, NOW);
   const r = L.rigRows(v, L.sessionsView({ sessions: [q('second', { since: iso(-0.1) }), q('first', { since: iso(-0.2) }), q('dated', { start_by: iso(1.5) }), { ...q('on-tests'), state: 'waiting_job', waits_for: 'localllm/tests' }], writer: { sessions_at: iso(0) } }, NOW), NOW);
   assert.deepEqual(r.queued.map((x) => (x.b ? x.b.job : x.s.session)), ['overdue', 'first', 'second', 'tests', 'on-tests', 'dated', 'timed', 'night']);
-  assert.equal(r.next, 7); // on-tests goes with its job
+  assert.equal(r.waiting, 7); // on-tests goes with its job
   const waits = Object.fromEntries(v.shown.map((b) => [b.job, L.jobWaits(b, v.shown)]));
   // chest allows heavy work beside it, so tests waits for night, booked before it; overdue shares nothing
   assert.deepEqual(waits, { chest: [], overdue: [], tests: ['night'], timed: ['chest', 'tests', 'night'], night: ['chest'] });
