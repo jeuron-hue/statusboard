@@ -71,7 +71,6 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
 .readout.r-warn{background:var(--block-soft);border-color:var(--watch)} .readout.r-warn b,.readout.r-warn small{color:var(--watch)}
 .readout.r-stop{background:var(--fail-soft);border-color:var(--fail)} .readout.r-stop b,.readout.r-stop small{color:var(--fail)}
 .fresh{font-size:13px;line-height:18px;color:var(--ink-muted);margin:8px 2px 0}
-.fresh.late{color:var(--watch);font-weight:600}
 .fresh button{min-height:36px;padding:0 10px;font-size:13px;margin-left:6px}
 section{margin-top:16px}
 .note{background:var(--accent-2-soft);border:1px solid var(--accent-2);border-radius:6px;padding:12px;margin-top:12px;font-size:13px;line-height:18px}
@@ -143,6 +142,16 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
 .wide{min-width:12em}
 .words small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px}
 .ses-h{font-size:15px;line-height:20px;font-weight:600;margin:16px 0 0;color:var(--ink-muted)}
+/* the three sections of the rig table: a heading row each, Baton in the accent colour; Finished folds */
+.sec th{padding:10px 8px;border-top:2px solid var(--line-strong);border-bottom:1px solid var(--line);background:var(--paper);font-size:14px;line-height:20px;color:var(--ink)}
+#r-baton .sec th{background:var(--accent-soft);border-top-color:var(--accent)}
+.sec-n{font-size:16px}
+#r-baton .sec-n{color:var(--accent)}
+.sec-c{margin-left:10px;font-weight:600}
+.sec-s{margin-left:auto;color:var(--accent)}
+.fold{width:100%;justify-content:flex-start;padding:0;border:0;background:transparent;font-size:14px;color:inherit}
+.says td{color:var(--ink-muted)}
+.says td.late{color:var(--watch);font-weight:600}
 /* eleven columns need about 1000 px, so the table stacks into labelled rows on anything narrower */
 @media(max-width:1079px){
   table.stack{border:0;background:transparent}
@@ -151,6 +160,12 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
   .stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:7.5em;white-space:normal}
   .stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--ink-muted);font-family:var(--font-sans);font-size:12px}
   .stack td:empty{display:none}
+  .stack .sec{display:block;padding:0;margin-top:16px;overflow:hidden}
+  .stack .sec th{display:block;border-bottom:0}
+  .stack tbody:first-of-type .sec{margin-top:0}
+  .stack .says{display:block;border-style:dashed}
+  .stack .says td{display:block;padding:2px 0}
+  .stack .says td::before{content:none}
   .stack .words{min-width:0}
   .stack .ses{background:var(--idle-soft)}
   td.t small{display:inline;margin-right:6px}

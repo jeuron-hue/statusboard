@@ -231,11 +231,11 @@ test('a job that ended with an error reads Failed, and counts with the failed se
   assert.deepEqual(st, { ok: 'done', 'no-rc': 'done', 'null-rc': 'done', 'text-rc': 'done', bad: 'failed', killed: 'failed', minus: 'failed', twice: 'failed' });
   assert.deepEqual(v.shown.map((b) => [b.job, b.status, b.rc]), [['twice', 'running', undefined]]);
   const s = (over) => ({ project: 'localllm', session: 'RT-1', ts: iso(-3), ...over });
-  const r = L.rigRows(v, L.sessionsView({ sessions: [s({ state: 'failed', ended: iso(-3) }), s({ state: 'failed', ended: iso(-2), ts: iso(-2) }), s({ state: 'running', ts: iso(0) })], writer: { sessions_at: iso(0) } }, NOW));
+  const r = L.rigRows(v, L.sessionsView({ sessions: [s({ state: 'failed', ended: iso(-3) }), s({ state: 'failed', ended: iso(-2), ts: iso(-2) }), s({ state: 'running', ts: iso(0) })], writer: { sessions_at: iso(0) } }, NOW), NOW);
   assert.equal(r.failed, 6);
   assert.equal(r.done.length, 10);
   assert.deepEqual(r.done.slice(0, 2).map((x) => [x.s.session, x.s.ended]), [['RT-1', NOW - 2 * L.HOUR], ['RT-1', NOW - 3 * L.HOUR]]);
-  assert.deepEqual(r.open.map((x) => (x.b ? x.b.job : x.s.session)), ['twice', 'RT-1']);
+  assert.deepEqual(r.baton.map((x) => (x.b ? x.b.job : x.s.session)), ['twice', 'RT-1']);
 });
 
 test('claude sessions: order, signs of life, endings', () => {
@@ -316,11 +316,11 @@ test('idle line: only with nothing in hand, and never idle once the looks stop',
 test('a failed session needs Gary while the rig still sends it, then folds', () => {
   const s = (session, state, h, over) => ({ project: 'localllm', session, state, ts: iso(h), ...(state === 'failed' ? { ended: iso(h) } : {}), ...over });
   const v = L.rigView(RIG, NOW);
-  const view = (sessions, sent = 0) => { const ses = L.sessionsView({ sessions, writer: { sessions_at: iso(sent) } }, NOW); return { ses, r: L.rigRows(v, ses) }; };
+  const view = (sessions, sent = 0) => { const ses = L.sessionsView({ sessions, writer: { sessions_at: iso(sent) } }, NOW); return { ses, r: L.rigRows(v, ses, NOW) }; };
   const sessions = (list) => list.filter((x) => x.s).map((x) => [x.s.session, x.s.state, x.s.needs]);
   let x = view([s('RT-1', 'failed', -9), s('RT-1', 'failed', -2, { open: true }), s('run', 'running', 0), s('ask', 'needs_gary', -3)]);
-  assert.deepEqual(sessions(x.r.open), [['RT-1', 'failed', true], ['ask', 'needs_gary', true], ['run', 'running', false]]);
-  assert.equal(x.r.open[0].s.ended, NOW - 2 * L.HOUR); // the newest attempt, not the old one
+  assert.deepEqual(sessions(x.r.baton), [['run', 'running', false], ['RT-1', 'failed', true], ['ask', 'needs_gary', true]]);
+  assert.equal(x.r.baton.find((r) => r.s && r.s.needs).s.ended, NOW - 2 * L.HOUR); // the newest attempt, not the old one
   assert.deepEqual(sessions(x.r.done), [['RT-1', 'failed', false]]);
   assert.equal(x.r.failed, 1); // the line counts what is folded under it
   assert.deepEqual(x.ses.needs.map((n) => n.session), ['RT-1', 'ask']);
@@ -328,24 +328,62 @@ test('a failed session needs Gary while the rig still sends it, then folds', () 
   assert.equal(view([s('RT-1', 'failed', -9, { open: true })], -8).ses.needs.length, 1);
   // it runs again: both failures are old
   x = view([s('RT-1', 'failed', -9), s('RT-1', 'failed', -2), s('RT-1', 'running', 0)]);
-  assert.deepEqual([sessions(x.r.open), x.ses.needs.length, x.r.failed], [[['RT-1', 'running', false]], 0, 2]);
+  assert.deepEqual([sessions(x.r.baton), x.ses.needs.length, x.r.failed], [[['RT-1', 'running', false]], 0, 2]);
   // only a failure can carry the flag, and only as a real true
   x = view([s('done', 'finished', -1, { open: true }), s('odd', 'failed', -1, { open: 'yes' })]);
-  assert.deepEqual([sessions(x.r.open), x.ses.needs.length], [[], 0]);
+  assert.deepEqual([sessions(x.r.baton), x.ses.needs.length], [[], 0]);
 });
 
-test('one table: a session sits under the job it waits for; all that ended folds, newest end first', () => {
+test('three sections: what runs first, a session under the job it waits for, ended ones newest first', () => {
   const ses = (session, state, h, over) => ({ project: 'localllm', session, state, ts: iso(h), ...over });
   const v = L.rigView(RIG, NOW);
-  const rows = (sessions) => L.rigRows(v, L.sessionsView({ sessions, writer: { sessions_at: iso(0) } }, NOW));
+  const rows = (sessions) => L.rigRows(v, L.sessionsView({ sessions, writer: { sessions_at: iso(0) } }, NOW), NOW);
   const names = (list) => list.map((r) => (r.b ? r.b.job : r.s.session));
   const r = rows([ses('run', 'running', 0), ses('by-key', 'waiting_job', 0, { waits_for: 'worldsim/gate-rerun' }), ses('by-name', 'waiting_job', 0, { waits_for: 'chest-b02' }),
     ses('other-project', 'waiting_job', 0, { waits_for: 'gate-rerun' }), ses('gary', 'needs_gary', -9, { waits_for: 'localllm/chest-b02' }),
     ses('broke', 'failed', -2, { ended: iso(-2) }), ses('done', 'finished', -10, { ended: iso(-10) }), ses('no-end', 'finished', -0.5)]);
-  assert.deepEqual(names(r.open), ['gary', 'lost', 'gate-rerun', 'by-key', 'chest-b02', 'by-name', 'run', 'other-project']);
+  // running, then what needs Gary, the stale booking, and a line whose job is not on the board
+  assert.deepEqual(names(r.baton), ['gate-rerun', 'by-key', 'run', 'gary', 'lost', 'other-project']);
+  assert.deepEqual(names(r.queued), ['chest-b02', 'by-name']);
+  assert.deepEqual([r.next, r.running], [1, { jobs: 1, sessions: 1, lost: 0, stale: 0 }]); // by-key goes with its job
   assert.deepEqual(names(r.done), ['no-end', 'dropped', 'broke', 'done', 'old-job']);
   assert.equal(r.failed, 1);
-  assert.deepEqual(names(rows([]).open), ['lost', 'gate-rerun', 'chest-b02']);
+  assert.deepEqual([names(rows([]).baton), names(rows([]).queued)], [['gate-rerun', 'lost'], ['chest-b02']]);
+});
+
+test('what is running is counted once, and lost ones apart', () => {
+  const run = (job, over) => [{ project: 'localllm', job, event: 'claim', ts: iso(-2), planned_start: iso(-1), eta_end: iso(2), holds: ['heavy'], ...over }, { project: 'localllm', job, event: 'start', ts: iso(-1) }];
+  const ses = (session, state, over) => ({ project: 'localllm', session, worker: 'claude-rig', state, ts: iso(0), ...over });
+  const rows = (lines, sessions, lost) => L.rigRows(L.rigView(lines, NOW), L.sessionsView({ sessions, writer: { sessions_at: iso(0) } }, NOW), NOW, (b) => b.job === lost);
+  const words = (...a) => L.runningText(rows(...a).running);
+  assert.equal(words([], []), '0 running');
+  assert.equal(words([], [ses('RB-1', 'running')]), '1 session running');
+  assert.equal(words(run('chest'), []), '1 job running');
+  assert.equal(words([...run('chest'), ...run('tests')], []), '2 jobs running');
+  // tied by waits_for: one piece of work. Not tied: each stands on its own.
+  assert.equal(words(run('chest'), [ses('RB-1', 'waiting_job', { waits_for: 'localllm/chest' })]), '1 job running');
+  assert.equal(words(run('chest'), [ses('RB-1', 'running', { waits_for: 'localllm/chest' })]), '1 job running');
+  assert.equal(words(run('chest'), [ses('RB-1', 'running')]), '1 job and 1 session running');
+  // no sign of life is never counted as running
+  assert.equal(words(run('chest'), [ses('RB-1', 'running', { ts: iso(-1) })], 'chest'), '0 running, 2 with no sign of life');
+  assert.equal(words(run('chest', { eta_end: iso(-1.5) }), []), '0 running, 1 past its end');
+  // a queued line stays queued though the job it waits for runs
+  const r = rows(run('chest'), [ses('Q', 'queued', { waits_for: 'localllm/chest' })]);
+  assert.deepEqual([r.baton.length, r.queued.map((x) => x.s.session)], [1, ['Q']]);
+});
+
+test('queued: in the order they will start, and what a booking waits for', () => {
+  const book = (job, h, holds, claimed = -1, over) => ({ project: 'localllm', job, event: 'claim', ts: iso(claimed), planned_start: iso(h), eta_end: iso(h + 1), holds, ...over });
+  const q = (session, over) => ({ project: 'localllm', session, worker: 'claude-rig', state: 'queued', ts: iso(0), ...over });
+  const lines = [{ ...book('chest', -1, ['gpu', 'heavy-ok'], -3), eta_end: iso(2) }, { project: 'localllm', job: 'chest', event: 'start', ts: iso(-1) },
+    book('night', 9, ['gpu', 'fence']), book('tests', 1, ['heavy'], -0.5), book('timed', 2, ['gpu'], -0.4), book('overdue', -0.5, ['8080'], -2)];
+  const v = L.rigView(lines, NOW);
+  const r = L.rigRows(v, L.sessionsView({ sessions: [q('second', { since: iso(-0.1) }), q('first', { since: iso(-0.2) }), q('dated', { start_by: iso(1.5) }), { ...q('on-tests'), state: 'waiting_job', waits_for: 'localllm/tests' }], writer: { sessions_at: iso(0) } }, NOW), NOW);
+  assert.deepEqual(r.queued.map((x) => (x.b ? x.b.job : x.s.session)), ['overdue', 'first', 'second', 'tests', 'on-tests', 'dated', 'timed', 'night']);
+  assert.equal(r.next, 7); // on-tests goes with its job
+  const waits = Object.fromEntries(v.shown.map((b) => [b.job, L.jobWaits(b, v.shown)]));
+  // chest allows heavy work beside it, so tests waits for night, booked before it; overdue shares nothing
+  assert.deepEqual(waits, { chest: [], overdue: [], tests: ['night'], timed: ['chest', 'tests', 'night'], night: ['chest'] });
 });
 
 test('news: newest run, stale before today in Singapore, cleaned strings and links', () => {

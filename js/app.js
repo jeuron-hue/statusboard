@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.10.0';
+  const APP_VERSION = '0.11.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -106,24 +106,63 @@
     if (a.progress) line(a.progress);
     return td;
   }
-  // One table for jobs and Claude sessions (Gary, 25/12/26), rows as L.rigRows gives them. alive
-  // (open table only) gives each booking's aliveOf result; the finished table has no such column.
-  function rigTable(rows, clashes, now, alive) {
-    const tbl = el('table', 'stack');
-    const head = add(el('tr'), ...['Project', 'Job or session', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', ...(alive ? ['Last seen alive'] : []), 'Free in', 'Needs you'].map((h) => el('th', null, h)));
-    add(tbl, add(el('thead'), head));
-    const body = el('tbody');
-    rows.forEach((r) => add(body, r.b ? jobRow(r.b, clashes, now, alive) : sessionRow(r.s, now, alive)));
-    return add(tbl, body);
+  // One table for jobs and Claude sessions (Gary, 25/12/26), in three sections since 26/12/26:
+  // Baton and Queued always open, Finished folded until he opens it. Rows as L.rigRows gives them.
+  // ctx has the live bookings, their overlaps, the time and alive, which gives a booking's aliveOf
+  // result. An ended row gets no alive, and its Last seen cell stays empty.
+  const COLUMNS = ['Project', 'Job or session', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Last seen alive', 'Free in', 'Needs you'];
+  let doneOpen = false;
+  function rigTable(rows, idle, ctx) {
+    const wide = (tag, cls, ...kids) => { const c = add(el(tag, cls), ...kids); c.colSpan = COLUMNS.length; return c; };
+    const section = (id, name, count) => {
+      const h = wide('th', null, el('span', 'sec-n', name), el('span', 'sec-c', count));
+      h.scope = 'rowgroup';
+      const body = add(el('tbody'), add(el('tr', 'sec'), h));
+      body.id = id;
+      return body;
+    };
+    const says = (body, words, cls) => add(body, add(el('tr', 'says'), wide('td', cls, document.createTextNode(words))));
+    const draw = (body, list, c) => list.forEach((r) => add(body, r.b ? jobRow(r.b, c) : sessionRow(r.s, c)));
+
+    const n = rows.running;
+    const baton = section('r-baton', 'Baton', L.runningText(n));
+    if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, 'Nothing is running now.');
+    idle.forEach((w) => says(baton, w.words, w.late ? 'late' : null));
+    draw(baton, rows.baton, ctx);
+    const queued = section('r-queued', 'Queued', `${rows.next} waiting`);
+    draw(queued, rows.queued, ctx);
+    const tbl = add(el('table', 'stack'), add(el('thead'), add(el('tr'), ...COLUMNS.map((h) => el('th', null, h)))), baton, queued);
+    if (!rows.done.length) return tbl;
+
+    const fold = el('button', 'fold');
+    fold.type = 'button';
+    fold.id = 'r-done-sum';
+    fold.setAttribute('aria-controls', 'r-done');
+    add(fold, el('span', 'sec-n', 'Finished'), el('span', 'sec-c', `${rows.done.length}${rows.failed ? `, ${rows.failed} failed` : ''}`), el('span', 'sec-s'));
+    const h = wide('th', null, fold);
+    h.scope = 'rowgroup';
+    const done = el('tbody');
+    done.id = 'r-done';
+    draw(done, rows.done, { ...ctx, clashes: [], alive: null });
+    const set = () => {
+      done.hidden = !doneOpen;
+      fold.setAttribute('aria-expanded', String(doneOpen));
+      fold.lastChild.textContent = doneOpen ? 'Hide' : 'Show';
+    };
+    fold.addEventListener('click', () => { doneOpen = !doneOpen; set(); });
+    set();
+    return add(tbl, add(el('tbody'), add(el('tr', 'sec'), h)), done);
   }
   const projectCell = (p) => cell('Project', el('span', 'ptag p' + L.pidx(p), L.pname(p)));
-  function jobRow(b, clashes, now, alive) {
+  function jobRow(b, { shown, clashes, now, alive }) {
     const start = Number.isFinite(b.started) ? b.started : b.planned;
     const actual = timeCell('Actual end', L.actualEnd(b));
     if (L.live(b.status)) add(actual, el('span', 'muted', 'Not yet'));
     else if (b.status === 'cancelled') add(actual, document.createTextNode(' '), el('small', null, 'cancelled'));
     const st = cell('Status', el('span', 'st s-' + b.status, L.STATUS_WORD[b.status]));
     if (b.status === 'failed') { st.className = 'words'; add(st, el('small', null, `Exit code ${b.rc}`)); }
+    const waits = L.waitsOnGary(b) ? ['you'] : L.jobWaits(b, shown);
+    if (waits.length) { st.className = 'words'; add(st, el('small', null, `Waits for ${waits.join(', ')}`)); }
     clashes.filter((c) => c.a === b || c.b === b).forEach((c) => {
       const other = c.a === b ? c.b : c.a;
       add(st, el('span', 'warn', `Overlaps ${other.job}`));
@@ -145,7 +184,7 @@
       timeCell('Expected end', b.eta),
       actual,
       st,
-      alive ? aliveCell(alive.of(b), alive.clock) : null,
+      alive ? aliveCell(alive.of(b), alive.clock) : cell('Last seen'),
       cell('Free in', document.createTextNode(L.freeIn(b, now))),
       cell('Needs you', needs));
   }
@@ -154,7 +193,7 @@
   // written by a session on the rig, not by this app. One that names its worker reads the worker
   // first, then the piece of work, and its status says who has the baton and since when.
   const SESSION_CHIP = { needs_gary: 'booked', queued: 'booked', waiting_job: 'booked', waiting_chat: 'booked', running: 'running', finished: 'done', failed: 'stale' };
-  function sessionRow(s, now, alive) {
+  function sessionRow(s, { now, alive }) {
     const line = (td, words) => words && add(td, el('small', null, words));
     const name = cell('Session', el('span', 'job', s.worker || s.session));
     if (s.worker) add(name, el('span', 'work', s.session + (s.step ? `, step ${s.step}` : '')));
@@ -174,15 +213,15 @@
     if (s.late) add(st, el('span', 'warn', `Not started by ${L.hrs(s.startBy, now)}`));
     else line(st, Number.isFinite(s.startBy) && `Starts by ${L.hrs(s.startBy, now)}`);
     line(st, s.next && `${s.state === 'failed' ? 'Note' : 'Open next'}: ${s.next}`);
-    // The finished table has no Last seen column, so an ended session's progress goes under its
-    // step, and its last sign of life under its status when that is not the time it ended.
+    // An ended session's Last seen stays empty: its progress goes under its step, and its last
+    // sign of life under its status when that is not the time it ended.
     if (!alive) line(name, s.progress);
     if (!alive && Number.isFinite(s.ts) && !(hasEnd && Math.abs(s.ended - s.ts) < L.MIN)) line(st, `Last seen ${L.dt(s.ts)}`);
     name.className = 'words'; st.className = 'words wide';
     // A state with no process to sign for it only says when it last changed.
-    let seen = null;
+    let seen = cell('Last seen');
     if (alive && s.kind) seen = aliveCell({ kind: s.kind, ts: s.ts, progress: s.progress }, alive.clock);
-    else if (alive) { seen = cell('Last seen'); seen.className = 'alive'; line(seen, Number.isFinite(s.ts) && `Updated ${L.dt(s.ts)}`); line(seen, s.progress); }
+    else if (alive) { seen.className = 'alive'; line(seen, Number.isFinite(s.ts) && `Updated ${L.dt(s.ts)}`); line(seen, s.progress); }
     return add(el('tr', 'ses'),
       projectCell(s.project), name, cell('Holds'), cell('Booked at'),
       timeCell('Started', s.started),
@@ -199,13 +238,15 @@
     const signals = L.aliveSet(rigData, readAt);
     const alive = { of: (b) => L.aliveOf(b, signals), clock: readAt + (Number.isFinite(rigAt) ? now - rigAt : 0) };
     const ses = L.sessionsView(rigData, readAt);
-    const rows = L.rigRows(v, ses);
+    const rows = L.rigRows(v, ses, readAt, (b) => alive.of(b).kind === 'lost');
     // Who is on the rig now: one job by name, or how many and each of them under it.
     const on = v.holders.map((b) => {
       const a = alive.of(b);
       return { b, lost: a.kind === 'lost', seen: a.kind === 'fresh' ? `, seen ${L.agoText(alive.clock - a.ts)}` : a.kind === 'lost' ? ', no sign of life' : '' };
     });
-    const nowOn = !on.length ? ['Free', v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked']
+    // Sessions book nothing, so the rig is free beside them, and the small text names them.
+    const at = rows.alone.map((s) => (s.worker ? `${s.worker} is on ${s.session}` : `Claude session ${s.session} is running`));
+    const nowOn = !on.length ? ['Free', [v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked', ...at]]
       : on.length === 1 ? [on[0].b.job, L.pname(on[0].b.project) + on[0].seen]
         : [`${on.length} jobs`, on.map((o) => `${o.b.job}, ${L.pname(o.b.project)}${o.seen}`)];
     // A job past its expected end gives no time to go by, so the rig is not called free then.
@@ -218,9 +259,9 @@
       readout('Rig now', ...nowOn, !on.length ? '' : on.some((o) => o.lost) ? 'r-stop' : 'r-ok'),
       readout('Free from', ...free, ''),
       readout('Needs you', String(needs.length), needs[0] || 'Nothing waiting', needs.length ? 'r-need' : ''));
-    // The tab count is the rows of the open table: live bookings and open sessions.
-    const nSes = rows.open.length - v.shown.length;
-    setCount('count-rig', rows.open.length, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}`
+    // The tab count is the rows of Baton and Queued: live bookings and open sessions.
+    const nSes = ses.open.length;
+    setCount('count-rig', v.shown.length + nSes, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}`
       + (nSes ? `, ${nSes} Claude session${nSes === 1 ? '' : 's'}` : '') + `, ${needs.length} waiting on you`, needs.length > 0);
 
     const fresh = clear($('r-fresh'));
@@ -255,25 +296,22 @@
     }
 
     // One small line for each worker with nothing in hand, or whose looks have stopped.
-    const idle = clear($('r-workers'));
-    L.workersView(rigData, readAt, ses).forEach((w) => {
-      const at = L.hrs(w.ts, now);
-      add(idle, el('p', 'fresh' + (w.kind === 'stopped' ? ' late' : ''),
-        w.kind === 'idle' ? `${w.worker} idle, last looked ${at}`
-          : w.kind === 'quiet' ? `${w.worker} last looked ${at}. The rig has stopped sending, so the board can't tell if it is idle.`
-            : `${w.worker} has not looked for work since ${at}${w.queued ? ', so its queued work may not start' : ''}.`));
+    const idle = L.workersView(rigData, readAt, ses).map((w) => {
+      const last = L.hrs(w.ts, now);
+      return { late: w.kind === 'stopped',
+        words: w.kind === 'idle' ? `${w.worker} idle, last looked ${last}`
+          : w.kind === 'quiet' ? `${w.worker} last looked ${last}. The rig has stopped sending, so the board can't tell if it is idle.`
+            : `${w.worker} has not looked for work since ${last}${w.queued ? ', so its queued work may not start' : ''}.` };
     });
 
-    const tbl = clear($('r-table'));
-    if (rows.open.length) {
-      add(tbl, rigTable(rows.open, v.clashes, now, alive),
+    const box = $('r-table');
+    const focused = document.activeElement && document.activeElement.id === 'r-done-sum';
+    clear(box);
+    if (rigData) {
+      add(box, rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive }),
         el('p', 'fresh', 'Last seen alive means the job or session was open then, not that it is getting anywhere. Unknown means it sends no signal, not that it has stopped.'));
-    } else add(tbl, el('p', 'empty', rigData ? 'No live bookings or sessions.' : 'Loading.'));
-    const wrap = $('r-done-wrap');
-    wrap.hidden = !rows.done.length;
-    $('r-done-sum').textContent = `Show finished (${rows.done.length}${rows.failed ? `, ${rows.failed} failed` : ''})`;
-    const done = clear($('r-done'));
-    if (rows.done.length) add(done, rigTable(rows.done, [], now));
+      if (focused && $('r-done-sum')) $('r-done-sum').focus();
+    } else add(box, el('p', 'empty', 'Loading.'));
   }
 
   // ---------- News tab ----------

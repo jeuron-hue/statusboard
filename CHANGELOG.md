@@ -2,6 +2,16 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.11.0, 26/12/26 1445 hrs
+- Rig tab: the table has three sections, Baton, Queued and Finished. Baton and Queued are always open. Finished is folded, and opens and closes on a press.
+- Baton holds what is running now, then what else has started: lines that need you, bookings past their end and lines with a chat. Its heading counts what is running, such as "2 jobs running" or "1 job and 1 session running". A job or session with no sign of life is counted apart.
+- A session that waits for a job sits under that job and is not counted again.
+- With nothing running, Baton says so. The line that says claude-rig is idle, or that its looks have stopped, has moved there.
+- Queued holds what has not started, in the order it will start, with what each one waits for. A booking now names the jobs it waits for.
+- Finished has the same rows as before, failed ones included, in the same one table. It stays open or folded as you left it when the board reads again.
+- Rig now: when the rig is free but a Claude session is working, the small text names it.
+- Tests for the three sections, the count, the queue order and what a booking waits for.
+
 ## v0.10.0, 26/12/26 1231 hrs
 - Rig tab: every piece of work on the rig can have its own line that names who does it, for Local LLM and World Sim alike. The line reads the worker first (claude-rig, claude-rig window or World Sim rig), then the piece of work and its step, then who has the baton and since when: Queued, Working, Waiting for a job, With a chat (which one, and what is asked), Waiting for you, or Finished.
 - A queued line says by when it starts. If that time passes with no start, it says so in red.
