@@ -94,7 +94,7 @@ function text(n) {
 const DATA = 'tr:not(.sec):not(.says)';
 const rowsIn = (d, ids) => [...d.querySelectorAll(ids.map((id) => `#${id} ${DATA}`).join(', '))];
 const OPEN = ['r-baton', 'r-queued'];
-const said = (d) => [...d.querySelectorAll('#r-baton .says')].map(text).join(' | ');
+const said = (d) => [...d.querySelectorAll('#r-table .says')].map(text).join(' | ');
 
 test('signed out: only the sign-in form shows', () => page({ signedIn: false, data: sampleData(Date.now()) }, async ({ d }) => {
   assert.equal(d.getElementById('signin').hidden, false);
@@ -256,9 +256,9 @@ test('Rig tab: Claude sessions in each state, in the jobs table', () => {
     like(r[2], { Session: `h-you ${tag}`, Status: 'Waiting for you Open next: <a href="https://evil.example">https://evil.example</a>', 'Last seen': `Updated ${T}`, 'Needs you': 'Yes' });
     like(r[1], { Session: `d-dead ${tag}`, Status: 'Running', 'Last seen': `No sign of life Last seen ${T}` });
     like(r[0], { Session: `c-run ${tag}`, Status: 'Running', 'Last seen': '3 min ago \\d{4} hrs 3 of 8 files' });
-    like(r[3], { Session: `f-job ${tag}`, Status: 'Waiting for a job Waits for vault-rebuild', 'Last seen': '2 min ago \\d{4} hrs' });
-    like(r[4], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat Open next: Local LLM chat', 'Last seen': `Updated ${T}` });
-    like(r[5], { Session: `e-queued ${tag}`, Status: 'Queued', 'Last seen': '2 min ago \\d{4} hrs' });
+    like(r[4], { Session: `f-job ${tag}`, Status: 'Waiting for a job Waits for vault-rebuild', 'Last seen': '2 min ago \\d{4} hrs' });
+    like(r[5], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat Open next: Local LLM chat', 'Last seen': `Updated ${T}` });
+    like(r[3], { Session: `e-queued ${tag}`, Status: 'Queued', 'Last seen': '2 min ago \\d{4} hrs' });
     const e = rows('r-done');
     assert.equal(e.length, 2);
     like(e[0], { Session: `b-broke ${tag}`, Status: 'Failed', 'Actual end': T });
@@ -320,11 +320,11 @@ test('Rig tab: three sections in one table, Finished folded until he opens it', 
     assert.equal(d.querySelectorAll('#panel-rig table').length, 1);
     // each heading spans the whole table
     const heads = [...d.querySelectorAll('#r-table .sec th')];
-    assert.deepEqual(heads.map(text), ['Baton 1 job and 1 session running', 'Queued 2 waiting', 'Finished 1, 1 failed Show']);
+    assert.deepEqual(heads.map(text), ['Baton 1 job and 1 session running', 'Queued 4 waiting', 'Finished 1, 1 failed Show']);
     heads.forEach((h) => assert.equal(h.colSpan, d.querySelectorAll('#r-table thead th').length));
-    // the session that waits for chest is under it, and not counted again
-    assert.deepEqual(names('r-baton'), ['chest', 'CH-1, step 2', 'RB-1, step 2', 'UI-1, step 2']);
-    assert.deepEqual(names('r-queued'), ['P2-S14g, step 2', 'timed']);
+    // Baton holds what runs and nothing else; what waits for a job or a chat is in Queued
+    assert.deepEqual(names('r-baton'), ['chest', 'RB-1, step 2']);
+    assert.deepEqual(names('r-queued'), ['P2-S14g, step 2', 'timed', 'CH-1, step 2', 'UI-1, step 2']);
     assert.match(text(rowsIn(d, ['r-queued'])[0]), /Queued Waits for claude-rig, busy with RB-1/);
     assert.match(text(rowsIn(d, ['r-queued'])[1]), /Booked Waits for chest/);
 
@@ -414,7 +414,8 @@ test('Rig tab: a line per piece of rig work says who has the baton and since whe
     assert.equal(await again(), `Nothing is running now. | claude-rig idle, last looked ${hrs(-3)}`);
     data.rig.workers = [{ project: 'localllm', worker: 'claude-rig <b>', ts: m(-40) }];
     assert.equal(await again(), `Nothing is running now. | claude-rig <b> has not looked for work since ${hrs(-40)}.`);
-    assert.ok(d.querySelector('#r-baton .says .late'));
+    assert.ok(d.querySelector('#r-queued .says .late'));
+    assert.equal(d.querySelectorAll('#r-baton .says').length, 1); // its looks are no business of Baton's
     data.rig.sessions = [line('UI-3', 'queued', { worker: undefined })];
     assert.match(await again(), /, so its queued work may not start\.$/);
     data.rig.writer.workers_at = m(-38);
@@ -489,7 +490,32 @@ test('Rig tab: failures show, jobs by exit code and sessions that started again'
   });
 });
 
-test('Rig tab: a failed session stays in view and needs Gary until it is dealt with', () => {
+// His screenshot of 26/12/26 1513 hrs: "the failed shouldnt be in the baton? the baton is a sacred place"
+test('Rig tab: failed work that needs Gary is never in Baton, and each is named in Needs you', () => {
+  const now = Date.now();
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const data = sampleData(now);
+  const failed = (session, step, min) => ({ project: 'localllm', session, step, worker: 'claude-rig', state: 'failed', started: m(-70), since: m(min), ts: m(min), ended: m(min), open: true, next: 'Stopped.' });
+  data.rig = { now: m(0), writer: { pushed_at: m(-9), alive_at: m(-4), sessions_at: m(-4), workers_at: m(-4) },
+    alive: [{ project: 'localllm', job: 'vault-index', state: 'running', ts: m(-4), progress: '360 of 2275 notes' }],
+    lines: [{ project: 'localllm', job: 'vault-index', event: 'claim', ts: m(-9), planned_start: m(-9), eta_end: m(33), holds: ['heavy'] }, { project: 'localllm', job: 'vault-index', event: 'start', ts: m(-9) },
+      { project: 'localllm', job: 'vault-suite', event: 'start', ts: m(-14), eta_end: m(-10), holds: ['heavy'] }, { project: 'localllm', job: 'vault-suite', event: 'end', ts: m(-12), rc: 0 }],
+    sessions: [failed('RB-1', '2', -24), failed('P2-S14g', '3', -5)],
+    workers: [{ project: 'localllm', worker: 'claude-rig', ts: m(-4), next_look: m(1) }] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const names = (id) => rowsIn(d, [id]).map((tr) => (tr.querySelector('.work') || tr.querySelector('.job')).textContent);
+    assert.deepEqual([...d.querySelectorAll('#r-table .sec th')].map(text), ['Baton 1 job running', 'Queued 0 waiting', 'Finished 3, 2 failed, 2 need you Show']);
+    assert.deepEqual([names('r-baton'), names('r-queued')], [['vault-index'], []]);
+    assert.deepEqual(names('r-done'), ['P2-S14g, step 3', 'RB-1, step 2', 'vault-suite']); // on top, though the suite ended after RB-1
+    assert.equal(d.querySelectorAll('#r-baton .says').length, 0);
+    assert.match(text(d.querySelector('#r-queued .says')), /^claude-rig idle, last looked /);
+    assert.match(text(d.getElementById('r-readouts')), /Needs you 2 P2-S14g, RB-1$/);
+    assert.equal(d.getElementById('count-rig').className, 'count');
+  });
+});
+
+test('Rig tab: a failed session needs Gary, on top of Finished, until it is dealt with', () => {
   const now = Date.now();
   const at = (h) => new Date(now + h * H).toISOString();
   const data = sampleData(now);
@@ -498,13 +524,16 @@ test('Rig tab: a failed session stays in view and needs Gary until it is dealt w
   return page({ signedIn: true, data }, async ({ d }) => {
     d.getElementById('tab-rig').click();
     const row = (id) => Object.fromEntries(rowsIn(d, id === 'r-table' ? OPEN : [id]).flatMap((tr) => [...tr.querySelectorAll('td')]).map((td) => [td.dataset.l, text(td)]));
-    const r = row('r-table');
-    assert.equal(r.Session, 'RT-1 Claude session Step 3');
+    assert.equal(rowsIn(d, OPEN).length, 0);
+    const r = row('r-done');
+    assert.equal(r.Session, 'RT-1 Claude session Step 3 2 of 6 checks');
     assert.equal(r.Status, 'Failed Waited for localllm/rt1-fit Note: The chat reads the log.');
     assert.match(r['Actual end'], /^\d\d\/\d\d\/\d\d ?\d{4} hrs$/);
-    assert.match(r['Last seen'], /^Updated .* hrs ?2 of 6 checks$/);
     assert.equal(r['Needs you'], 'Yes');
-    assert.equal(d.getElementById('r-done'), null); // one failure, one row
+    // still folded, and its heading says so
+    assert.equal(d.getElementById('r-done').hidden, true);
+    assert.equal(text(d.getElementById('r-done-sum')), 'Finished 1, 1 failed, 1 needs you Show');
+    assert.equal(text(d.querySelector('#r-done-sum .sec-y')), '1 needs you');
     assert.match(text(d.getElementById('r-readouts')), /Needs you 1 RT-1$/);
     const c = d.getElementById('count-rig');
     assert.equal(c.className, 'count'); // the colour of something that needs Gary

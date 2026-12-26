@@ -148,6 +148,8 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
 .sec-n{font-size:16px}
 #r-baton .sec-n{color:var(--accent)}
 .sec-c{margin-left:10px;font-weight:600}
+/* how many failures need Gary: stands out though the section is folded */
+.sec-y{margin-left:6px;padding:0 8px;border-radius:4px;background:var(--need);color:var(--on-state);font-weight:600}
 .sec-s{margin-left:auto;color:var(--accent)}
 .fold{width:100%;justify-content:flex-start;padding:0;border:0;background:transparent;font-size:14px;color:inherit}
 .says td{color:var(--ink-muted)}

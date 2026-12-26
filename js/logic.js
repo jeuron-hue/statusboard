@@ -297,12 +297,14 @@
   }
   // The Rig tab's one table in three sections (Gary, 26/12/26), as rows of { b: booking } or
   // { s: session }.
-  // baton: what runs now, then what else has started: lines that need Gary, stale bookings, and
-  //   lines with a chat or whose job is not on the board.
-  // queued: not started, in the order they will start.
-  // done: everything else that has ended, bookings and sessions, failed or not, newest end first.
-  // A session that waits for a job sits right under it, in the job's section. waits_for is the
-  // only thing that ties the two, so a session that is running beside a job stands on its own.
+  // baton: only what is running now ("the baton is a sacred place"). A job past its end or a line
+  //   with no sign of life stays, since it may still be running.
+  // queued: everything open that is not running: lines that wait for Gary, then what will start,
+  //   in that order, then lines that wait for a chat or a job.
+  // done: everything that has ended, bookings and sessions, failed or not: failures that need
+  //   Gary on top, then the newest end first.
+  // A running session tied to a running job, or one that waits for a booked job, sits right under
+  // that job. waits_for is the only thing that ties the two, so any other stands on its own.
   // running counts what the baton section holds, a job and a session tied to it once. isLost says
   // whether a booking has gone without a sign of life.
   const waitsForJob = (s, b) => s.waitsFor === `${b.project}/${b.job}` || (s.waitsFor === b.job && s.project === b.project);
@@ -312,31 +314,36 @@
     const take = (to, list) => list.forEach((s) => { if (rest.delete(s)) to.push({ s }); });
     const withJob = (to, b, states) => { to.push({ b }); take(to, ses.open.filter((s) => states.includes(s.state) && s.waitsFor && waitsForJob(s, b))); };
     const jobs = v.shown.filter((b) => b.status === 'running');
-    jobs.forEach((b) => withJob(baton, b, ['running', 'waiting_job']));
+    jobs.forEach((b) => withJob(baton, b, ['running']));
     const alone = [...rest].filter((s) => s.state === 'running');
     take(baton, alone.filter((s) => s.kind !== 'lost'));
     take(baton, alone);
-    take(baton, ses.needs);
-    const stale = v.shown.filter((b) => b.status === 'stale');
-    stale.forEach((b) => withJob(baton, b, ['waiting_job']));
+    const stale = v.shown.filter((b) => b.status === 'stale' && b.started);
+    stale.forEach((b) => baton.push({ b }));
+
+    const needFailed = ses.needs.filter((s) => s.state === 'failed');
+    needFailed.forEach((s) => rest.delete(s));
+    take(queued, ses.needs);
 
     // A queued session has nothing but its worker to wait for, so with no time of its own it
     // counts as next. A booking goes by its planned start.
     const next = [];
     const num = (x, other) => (Number.isFinite(x) ? x : other);
-    v.shown.filter((b) => b.status === 'booked').forEach((b) => { const rows = []; withJob(rows, b, ['queued', 'waiting_job']); next.push({ at: num(span(b)[0], Infinity), rows }); });
+    v.shown.filter((b) => b.status !== 'running' && !stale.includes(b)).forEach((b) => { const rows = []; withJob(rows, b, ['queued', 'waiting_job']); next.push({ at: num(span(b)[0], Infinity), rows }); });
     [...rest].filter((s) => s.state === 'queued').forEach((s) => { rest.delete(s); next.push({ at: num(s.startBy, now), since: num(s.since, s.ts), rows: [{ s }] }); });
     next.sort((x, y) => (x.at === y.at ? (x.since || 0) - (y.since || 0) : x.at < y.at ? -1 : 1)).forEach((n) => queued.push(...n.rows));
-    take(baton, [...rest]);
+    const waiting = (ses.needs.length - needFailed.length) + next.length + rest.size;
+    take(queued, [...rest]);
 
     const lostJobs = isLost ? jobs.filter(isLost).length : 0;
     const lostAlone = alone.filter((s) => s.kind === 'lost').length;
     const endOf = (r) => { const e = r.b ? actualEnd(r.b) : Number.isFinite(r.s.ended) ? r.s.ended : r.s.ts; return Number.isFinite(e) ? e : 0; };
-    const done = [...v.finished.map((b) => ({ b })), ...ses.ended.map((s) => ({ s }))];
+    const byEnd = (list) => list.sort((a, b) => endOf(b) - endOf(a));
+    const done = [...byEnd(needFailed.map((s) => ({ s }))), ...byEnd([...v.finished.map((b) => ({ b })), ...ses.ended.map((s) => ({ s }))])];
     return {
-      baton, queued, next: next.length, done: done.sort((a, b) => endOf(b) - endOf(a)),
+      baton, queued, waiting, done, needs: needFailed.length,
       failed: done.filter((r) => (r.b ? r.b.status : r.s.state) === 'failed').length,
-      running: { jobs: jobs.length - lostJobs, sessions: alone.length - lostAlone, lost: lostJobs + lostAlone, stale: stale.filter((b) => b.started).length },
+      running: { jobs: jobs.length - lostJobs, sessions: alone.length - lostAlone, lost: lostJobs + lostAlone, stale: stale.length },
       alone: alone.filter((s) => s.kind !== 'lost'),
     };
   }

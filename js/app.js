@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.11.1';
+  const APP_VERSION = '0.11.2';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -127,9 +127,9 @@
     const n = rows.running;
     const baton = section('r-baton', 'Baton', L.runningText(n, ctx.quiet));
     if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, ctx.quiet ? 'Nothing was running when the rig last sent.' : 'Nothing is running now.');
-    idle.forEach((w) => says(baton, w.words, w.late ? 'late' : null));
     draw(baton, rows.baton, ctx);
-    const queued = section('r-queued', 'Queued', `${rows.next} waiting`);
+    const queued = section('r-queued', 'Queued', `${rows.waiting} waiting`);
+    idle.forEach((w) => says(queued, w.words, w.late ? 'late' : null));
     draw(queued, rows.queued, ctx);
     const tbl = add(el('table', 'stack'), add(el('thead'), add(el('tr'), ...COLUMNS.map((h) => el('th', null, h)))), baton, queued);
     if (!rows.done.length) return tbl;
@@ -138,7 +138,9 @@
     fold.type = 'button';
     fold.id = 'r-done-sum';
     fold.setAttribute('aria-controls', 'r-done');
-    add(fold, el('span', 'sec-n', 'Finished'), el('span', 'sec-c', `${rows.done.length}${rows.failed ? `, ${rows.failed} failed` : ''}`), el('span', 'sec-s'));
+    add(fold, el('span', 'sec-n', 'Finished'), el('span', 'sec-c', `${rows.done.length}${rows.failed ? `, ${rows.failed} failed` : ''}${rows.needs ? ', ' : ''}`));
+    if (rows.needs) add(fold, el('span', 'sec-y', `${rows.needs} need${rows.needs === 1 ? 's' : ''} you`));
+    add(fold, el('span', 'sec-s'));
     const h = wide('th', null, fold);
     h.scope = 'rowgroup';
     const done = el('tbody');
@@ -259,8 +261,8 @@
     add(ro,
       readout('Rig now', ...nowOn, !on.length ? '' : on.some((o) => o.lost) ? 'r-stop' : 'r-ok'),
       readout('Free from', ...free, ''),
-      readout('Needs you', String(needs.length), needs[0] || 'Nothing waiting', needs.length ? 'r-need' : ''));
-    // The tab count is the rows of Baton and Queued: live bookings and open sessions.
+      readout('Needs you', String(needs.length), needs.join(', ') || 'Nothing waiting', needs.length ? 'r-need' : ''));
+    // The tab count is the rows of Baton and Queued, and the failures that need Gary.
     const nSes = ses.open.length;
     setCount('count-rig', v.shown.length + nSes, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}`
       + (nSes ? `, ${nSes} Claude session${nSes === 1 ? '' : 's'}` : '') + `, ${needs.length} waiting on you`, needs.length > 0);
