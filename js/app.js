@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.11.0';
+  const APP_VERSION = '0.11.1';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -125,8 +125,8 @@
     const draw = (body, list, c) => list.forEach((r) => add(body, r.b ? jobRow(r.b, c) : sessionRow(r.s, c)));
 
     const n = rows.running;
-    const baton = section('r-baton', 'Baton', L.runningText(n));
-    if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, 'Nothing is running now.');
+    const baton = section('r-baton', 'Baton', L.runningText(n, ctx.quiet));
+    if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, ctx.quiet ? 'Nothing was running when the rig last sent.' : 'Nothing is running now.');
     idle.forEach((w) => says(baton, w.words, w.late ? 'late' : null));
     draw(baton, rows.baton, ctx);
     const queued = section('r-queued', 'Queued', `${rows.next} waiting`);
@@ -245,7 +245,8 @@
       return { b, lost: a.kind === 'lost', seen: a.kind === 'fresh' ? `, seen ${L.agoText(alive.clock - a.ts)}` : a.kind === 'lost' ? ', no sign of life' : '' };
     });
     // Sessions book nothing, so the rig is free beside them, and the small text names them.
-    const at = rows.alone.map((s) => (s.worker ? `${s.worker} is on ${s.session}` : `Claude session ${s.session} is running`));
+    const quiet = signals.quiet || ses.quiet;
+    const at = (quiet ? [] : rows.alone).map((s) => (s.worker ? `${s.worker} is on ${s.session}` : `Claude session ${s.session} is running`));
     const nowOn = !on.length ? ['Free', [v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked', ...at]]
       : on.length === 1 ? [on[0].b.job, L.pname(on[0].b.project) + on[0].seen]
         : [`${on.length} jobs`, on.map((o) => `${o.b.job}, ${L.pname(o.b.project)}${o.seen}`)];
@@ -308,7 +309,7 @@
     const focused = document.activeElement && document.activeElement.id === 'r-done-sum';
     clear(box);
     if (rigData) {
-      add(box, rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive }),
+      add(box, rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive, quiet }),
         el('p', 'fresh', 'Last seen alive means the job or session was open then, not that it is getting anywhere. Unknown means it sends no signal, not that it has stopped.'));
       if (focused && $('r-done-sum')) $('r-done-sum').focus();
     } else add(box, el('p', 'empty', 'Loading.'));

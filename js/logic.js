@@ -340,11 +340,13 @@
       alone: alone.filter((s) => s.kind !== 'lost'),
     };
   }
-  // The baton section's count in words, such as "1 job and 1 session running".
-  function runningText(n) {
+  // The baton section's count in words, such as "1 job and 1 session running". When the rig has
+  // stopped sending nobody can tell, so it says what was open at the last send instead.
+  function runningText(n, quiet) {
     const many = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
-    const on = [many(n.jobs, 'job'), many(n.sessions, 'session')].filter(Boolean).join(' and ') || '0';
-    return [`${on} running`, n.lost ? `${n.lost} with no sign of life` : '', n.stale ? `${n.stale} past its end` : ''].filter(Boolean).join(', ');
+    const on = [many(n.jobs, 'job'), many(n.sessions, 'session')].filter(Boolean).join(' and ');
+    const now = !quiet ? `${on || '0'} running` : on ? `not known, ${on} open when the rig last sent` : 'not known, the rig has stopped sending';
+    return [now, n.lost ? `${n.lost} with no sign of life` : '', n.stale ? `${n.stale} past its end` : ''].filter(Boolean).join(', ');
   }
   // What a booked job waits for, by the rule the rig's booking script follows (relay 863, 867):
   // the live bookings it clashes with that already run, or were claimed before it.
