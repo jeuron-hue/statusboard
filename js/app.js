@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.11.2';
+  const APP_VERSION = '0.11.3';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -122,7 +122,7 @@
       return body;
     };
     const says = (body, words, cls) => add(body, add(el('tr', 'says'), wide('td', cls, document.createTextNode(words))));
-    const draw = (body, list, c) => list.forEach((r) => add(body, r.b ? jobRow(r.b, c) : sessionRow(r.s, c)));
+    const draw = (body, list, c) => list.forEach((r) => add(body, r.b ? jobRow(r.b, c, r.with || []) : sessionRow(r.s, c, r)));
 
     const n = rows.running;
     const baton = section('r-baton', 'Baton', L.runningText(n, ctx.quiet));
@@ -156,7 +156,9 @@
     return add(tbl, add(el('tbody'), add(el('tr', 'sec'), h)), done);
   }
   const projectCell = (p) => cell('Project', el('span', 'ptag p' + L.pidx(p), L.pname(p)));
-  function jobRow(b, { shown, clashes, now, alive }) {
+  // mine: the sessions that name this running job. They share its row, each fact in its own column
+  // with the session's name in front, so nothing of them is dropped and nothing reads as waiting.
+  function jobRow(b, { shown, clashes, now, alive }, mine) {
     const start = Number.isFinite(b.started) ? b.started : b.planned;
     const actual = timeCell('Actual end', L.actualEnd(b));
     if (L.live(b.status)) add(actual, el('span', 'muted', 'Not yet'));
@@ -169,24 +171,45 @@
       const other = c.a === b ? c.b : c.a;
       add(st, el('span', 'warn', `Overlaps ${other.job}`));
     });
+    const asks = mine.filter((s) => s.needs);
     let needs;
-    if (L.waitsOnGary(b)) {
+    if (asks.length) {
+      needs = add(el('span', 'needs ask'), el('b', null, 'Yes'), el('small', null, asks.map((s) => s.session).join(', ')));
+      if (b.needs === 'approve' && Number.isFinite(b.approved)) add(needs, el('small', null, `Approved ${L.dt(b.approved)}`));
+    } else if (L.waitsOnGary(b)) {
       needs = add(el('span', 'needs ask'), el('b', null, b.needs === 'approve' ? 'Approve' : 'Start'));
     } else if (b.needs === 'approve' && Number.isFinite(b.approved)) {
       needs = add(el('span', 'needs'), document.createTextNode('No'), el('small', null, `Approved ${L.dt(b.approved)}`));
     } else {
       needs = el('span', 'needs muted', 'No');
     }
+    const name = cell('Job', el('span', 'job', b.job));
+    const begun = timeCell(b.started ? 'Started' : 'Start', start);
+    const seen = alive ? aliveCell(alive.of(b), alive.clock) : cell('Last seen');
+    if (mine.length) { name.className = 'words'; st.className = 'words wide'; }
+    mine.forEach((s) => {
+      const line = (td, words) => add(td, el('small', 'with', words));
+      line(name, `${s.project === b.project ? '' : `${L.pname(s.project)}: `}${s.worker || 'Claude session'}, ${s.session}${s.step ? ` step ${s.step}` : ''}`);
+      if (Number.isFinite(s.started)) line(begun, `${s.session} from ${L.hrs(s.started, now)}`);
+      const since = Number.isFinite(s.since) ? ` since ${L.hrs(s.since, now)} (${L.dur(Math.max(0, alive.clock - s.since))})` : '';
+      line(st, `${s.session} ${s.needs ? 'needs you' : s.state === 'running' ? 'working' : 'on this job'}${since}`);
+      if (s.next) line(st, `${s.session}, open next: ${s.next}`);
+      if (Number.isFinite(s.ts)) {
+        const at = L.hrs(s.ts, now);
+        line(seen, `${s.session} ` + (s.kind === 'fresh' ? `${L.agoText(alive.clock - s.ts)}, ${at}` : s.kind === 'lost' ? `no sign of life since ${at}` : s.kind ? `last seen ${at}` : `updated ${at}`));
+      }
+      if (s.progress) line(seen, `${s.session}: ${s.progress}`);
+    });
     return add(el('tr'),
       projectCell(b.project),
-      cell('Job', el('span', 'job', b.job)),
+      name,
       cell('Holds', document.createTextNode(b.holds.length ? b.holds.join(', ') : 'none listed')),
       timeCell('Booked at', b.claimTs),
-      timeCell(b.started ? 'Started' : 'Start', start),
+      begun,
       timeCell('Expected end', b.eta),
       actual,
       st,
-      alive ? aliveCell(alive.of(b), alive.clock) : cell('Last seen'),
+      seen,
       cell('Free in', document.createTextNode(L.freeIn(b, now))),
       cell('Needs you', needs));
   }
@@ -195,7 +218,7 @@
   // written by a session on the rig, not by this app. One that names its worker reads the worker
   // first, then the piece of work, and its status says who has the baton and since when.
   const SESSION_CHIP = { needs_gary: 'booked', queued: 'booked', waiting_job: 'booked', waiting_chat: 'booked', running: 'running', finished: 'done', failed: 'stale' };
-  function sessionRow(s, { now, alive }) {
+  function sessionRow(s, { now, alive }, { was, held }) {
     const line = (td, words) => words && add(td, el('small', null, words));
     const name = cell('Session', el('span', 'job', s.worker || s.session));
     if (s.worker) add(name, el('span', 'work', s.session + (s.step ? `, step ${s.step}` : '')));
@@ -205,9 +228,12 @@
     const end = timeCell('Actual end', s.over ? s.ended : NaN);
     if (!s.over) add(end, el('span', 'muted', 'Not yet'));
     else if (!hasEnd) add(end, el('span', 'muted', 'Not given'));
-    const st = cell('Status', el('span', 'st s-' + SESSION_CHIP[s.state], s.word));
+    const st = cell('Status', held ? el('span', 'st s-booked', 'Waiting for a job') : el('span', 'st s-' + SESSION_CHIP[s.state], s.word));
     const who = s.worker && s.state === 'waiting_chat' ? '' : s.worker && s.state === 'needs_gary' ? 'For you: ' : s.over ? 'Waited for ' : 'Waits for ';
-    line(st, s.waitsFor && who + s.waitsFor);
+    // A job it names that is over is no longer waited for, and a line that is working never reads
+    // as waiting.
+    if (was) line(st, `${s.waitsFor} ${was.status === 'cancelled' ? 'cancelled' : 'ended'}${Number.isFinite(L.actualEnd(was)) ? ` ${L.hrs(L.actualEnd(was), now)}` : ''}`);
+    else line(st, s.waitsFor && (s.state === 'running' && !held ? 'With ' : who) + s.waitsFor);
     // An ended session's since is the time it ended, which has its own column.
     if (Number.isFinite(s.since) && !(s.over && hasEnd && Math.abs(s.ended - s.since) < L.MIN)) {
       line(st, `Since ${L.hrs(s.since, now)}` + (alive && !s.over ? ` (${L.dur(Math.max(0, alive.clock - s.since))})` : ''));
@@ -264,7 +290,7 @@
       readout('Needs you', String(needs.length), needs.join(', ') || 'Nothing waiting', needs.length ? 'r-need' : ''));
     // The tab count is the rows of Baton and Queued, and the failures that need Gary.
     const nSes = ses.open.length;
-    setCount('count-rig', v.shown.length + nSes, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}`
+    setCount('count-rig', rows.baton.length + rows.queued.length + rows.needs, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}`
       + (nSes ? `, ${nSes} Claude session${nSes === 1 ? '' : 's'}` : '') + `, ${needs.length} waiting on you`, needs.length > 0);
 
     const fresh = clear($('r-fresh'));

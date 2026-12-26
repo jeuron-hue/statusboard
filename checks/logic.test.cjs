@@ -344,11 +344,12 @@ test('three sections: only what runs in the baton, ended ones newest first', () 
   const r = rows([ses('run', 'running', 0), ses('by-key', 'waiting_job', 0, { waits_for: 'worldsim/gate-rerun' }), ses('by-name', 'waiting_job', 0, { waits_for: 'chest-b02' }),
     ses('other-project', 'waiting_job', 0, { waits_for: 'gate-rerun' }), ses('gary', 'needs_gary', -9, { waits_for: 'localllm/chest-b02' }),
     ses('chat', 'waiting_chat', -1), ses('under', 'running', 0, { waits_for: 'gate-rerun', project: 'worldsim' }), ses('broke', 'failed', -2, { ended: iso(-2) }), ses('needs-him', 'failed', -11, { ended: iso(-11), open: true }), ses('done', 'finished', -10, { ended: iso(-10) }), ses('no-end', 'finished', -0.5)]);
-  assert.deepEqual(names(r.baton), ['gate-rerun', 'under', 'run']); // lost was booked but never started
+  assert.deepEqual(names(r.baton), ['gate-rerun', 'run']); // lost was booked but never started
+  assert.deepEqual(r.baton[0].with.map((s) => s.session), ['under', 'by-key']); // one piece of work, one row
   assert.ok(r.baton.every((x) => (x.b ? x.b.started : x.s.state === 'running')));
   // what waits for him, what starts next with the session tied to it, then the other waiting lines
-  assert.deepEqual(names(r.queued), ['gary', 'lost', 'chest-b02', 'by-name', 'by-key', 'other-project', 'chat']);
-  assert.deepEqual([r.waiting, r.running], [6, { jobs: 1, sessions: 1, lost: 0, stale: 0 }]); // by-name goes with its job, under with gate-rerun
+  assert.deepEqual(names(r.queued), ['gary', 'lost', 'chest-b02', 'by-name', 'other-project', 'chat']);
+  assert.deepEqual([r.waiting, r.running], [5, { jobs: 1, sessions: 1, lost: 0, stale: 0 }]); // by-name goes with its job, under and by-key with gate-rerun
   assert.deepEqual(names(r.done), ['needs-him', 'no-end', 'dropped', 'broke', 'done', 'old-job']);
   assert.deepEqual([r.failed, r.needs], [2, 1]);
   assert.deepEqual([names(rows([]).baton), names(rows([]).queued)], [['gate-rerun'], ['lost', 'chest-b02']]);
@@ -377,6 +378,31 @@ test('what is running is counted once, and lost ones apart', () => {
   // a queued line stays queued though the job it waits for runs
   const r = rows(run('chest'), [ses('Q', 'queued', { waits_for: 'localllm/chest' })]);
   assert.deepEqual([r.baton.length, r.queued.map((x) => x.s.session)], [1, ['Q']]);
+});
+
+// Gary, 26/12/26: "if it is not running why is it in baton", of a session that watched the job above it.
+test('one row per running job: a session follows the job it names', () => {
+  const book = (job, h, over) => [{ project: 'localllm', job, event: 'claim', ts: iso(-3), planned_start: iso(h), eta_end: iso(h + 2), holds: ['heavy'], ...over }];
+  const run = (job, over) => [...book(job, -1, over), { project: 'localllm', job, event: 'start', ts: iso(-1) }];
+  const end = (job, event = 'end') => ({ project: 'localllm', job, event, ts: iso(-0.1), rc: 0 });
+  const ses = (session, state, waits_for, over) => ({ project: 'localllm', session, worker: 'claude-rig', state, waits_for, ts: iso(0), ...over });
+  const see = (lines, sessions) => {
+    const r = L.rigRows(L.rigView(lines, NOW), L.sessionsView({ sessions, writer: { sessions_at: iso(0) } }, NOW), NOW);
+    const name = (x) => (x.b ? [x.b.job, ...(x.with || []).map((s) => s.session)].join(' + ') : x.s.session + (x.held ? ' held' : '') + (x.was ? ' was ' + x.was.job : ''));
+    return [r.baton.map(name), r.queued.map(name), L.runningText(r.running), r.waiting];
+  };
+  // two sessions on one job, whichever state they give
+  assert.deepEqual(see(run('chest'), [ses('A', 'running', 'localllm/chest'), ses('B', 'waiting_job', 'chest')]), [['chest + A + B'], [], '1 job running', 0]);
+  // one that needs Gary goes with it and is not counted as waiting twice
+  assert.deepEqual(see(run('chest'), [ses('A', 'needs_gary', 'localllm/chest')]), [['chest + A'], [], '1 job running', 0]);
+  // a job past its end is still in the baton, and so is its session
+  assert.deepEqual(see(run('chest', { eta_end: iso(-1.5) }), [ses('A', 'running', 'localllm/chest')]), [['chest + A'], [], '0 running, 1 past its end', 0]);
+  // the job is only booked: the session waits, though it calls itself running
+  assert.deepEqual(see(book('chest', 1), [ses('A', 'running', 'localllm/chest'), ses('B', 'running', '')]), [['B'], ['chest', 'A held'], '1 session running', 1]);
+  // the job is over and the line still names it: its own row again, by its state
+  assert.deepEqual(see([...run('chest'), end('chest')], [ses('A', 'running', 'localllm/chest'), ses('B', 'waiting_job', 'localllm/chest')]), [['A was chest'], ['B was chest'], '1 session running', 1]);
+  // the same name booked and started again: the live one counts
+  assert.deepEqual(see([...run('chest'), end('chest'), { ...book('chest', 0)[0], ts: iso(-0.05) }, { project: 'localllm', job: 'chest', event: 'start', ts: iso(-0.01) }], [ses('A', 'running', 'localllm/chest')])[0], ['chest + A']);
 });
 
 test('queued: in the order they will start, and what a booking waits for', () => {

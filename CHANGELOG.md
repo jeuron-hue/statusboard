@@ -2,6 +2,12 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.11.3, 26/12/26 2027 hrs
+- Rig tab: a running job and the Claude session that works on it are one row in Baton, not two. The session's name and step are under the job's name, and its start, time at work, last sign of life, progress and whether it needs you are in the same columns, each with its name in front.
+- Nothing in Baton reads as waiting. A session whose job is only booked is in Queued under that job.
+- When a job has ended and a session still names it, the session has its own row again and says when the job ended.
+- The Rig tab's number counts rows, so a job and its session count as one.
+
 ## v0.11.2, 26/12/26 1516 hrs
 - Rig tab: Baton holds only what is running now. Failed work that needs you is on top of Finished, and the folded heading says so, such as "81, 17 failed, 2 need you".
 - Sessions that wait for you, for a chat or for a job are in Queued with their status as before, and so are bookings whose time passed with no start.

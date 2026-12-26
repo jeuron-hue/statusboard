@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
+const L = require('../js/logic.js');
 
 const ROOT = path.join(__dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -320,11 +321,12 @@ test('Rig tab: three sections in one table, Finished folded until he opens it', 
     assert.equal(d.querySelectorAll('#panel-rig table').length, 1);
     // each heading spans the whole table
     const heads = [...d.querySelectorAll('#r-table .sec th')];
-    assert.deepEqual(heads.map(text), ['Baton 1 job and 1 session running', 'Queued 4 waiting', 'Finished 1, 1 failed Show']);
+    assert.deepEqual(heads.map(text), ['Baton 1 job and 1 session running', 'Queued 3 waiting', 'Finished 1, 1 failed Show']);
     heads.forEach((h) => assert.equal(h.colSpan, d.querySelectorAll('#r-table thead th').length));
-    // Baton holds what runs and nothing else; what waits for a job or a chat is in Queued
+    // Baton holds what runs and nothing else; CH-1 names chest, so it is in chest's row
     assert.deepEqual(names('r-baton'), ['chest', 'RB-1, step 2']);
-    assert.deepEqual(names('r-queued'), ['P2-S14g, step 2', 'timed', 'CH-1, step 2', 'UI-1, step 2']);
+    assert.deepEqual(names('r-queued'), ['P2-S14g, step 2', 'timed', 'UI-1, step 2']);
+    assert.match(text(rowsIn(d, ['r-baton'])[0]), /chest claude-rig, CH-1 step 2 /);
     assert.match(text(rowsIn(d, ['r-queued'])[0]), /Queued Waits for claude-rig, busy with RB-1/);
     assert.match(text(rowsIn(d, ['r-queued'])[1]), /Booked Waits for chest/);
 
@@ -556,6 +558,7 @@ test('Rig tab: the one table drops no field of a job or a session, open or finis
   const now = Date.now();
   const at = (h) => new Date(now + h * H).toISOString();
   const show = (h) => { const p = new Date(now + (h + 8) * H).toISOString(); return `${p.slice(8, 10)}/${p.slice(5, 7)}/${p.slice(2, 4)} ${p.slice(11, 13)}${p.slice(14, 16)} hrs`; };
+  const short = (h) => L.hrs(now + h * H, now);
   const data = sampleData(now);
   const job = (name, base, end) => [
     { project: 'worldsim', job: name, event: 'claim', ts: at(base), planned_start: at(base + 1), eta_end: at(base + 9), holds: ['gpu', 'fence'], needs_gary: 'approve', approved_ts: at(base + 0.5) },
@@ -571,16 +574,81 @@ test('Rig tab: the one table drops no field of a job or a session, open or finis
     d.getElementById('tab-rig').click();
     const has = (tr, wants) => wants.forEach((w) => assert.ok(text(tr).includes(w), `"${w}" missing in: ${text(tr)}`));
     const open = rowsIn(d, OPEN), done = rowsIn(d, ['r-done']);
-    assert.deepEqual(open.map((tr) => text(tr.querySelector('.job'))), ['fit', 'RT-1']); // the session right under its job
+    assert.deepEqual(open.map((tr) => text(tr.querySelector('.job'))), ['fit']); // the session is in its job's row
     assert.deepEqual(done.map((tr) => text(tr.querySelector('.job'))), ['RT-0', 'old-fit']); // newest end first
     has(open[0], ['World Sim', 'fit', 'gpu, fence', show(-5), show(-3), show(4), 'Not yet', 'Running', '3 min ago', '1 of 10', '4 h', 'No', `Approved ${show(-4.5)}`]);
-    has(open[1], ['Local LLM', 'RT-1', 'Claude session', 'Step 3', show(-4), 'Not yet', 'Waiting for a job', 'Waits for worldsim/fit', 'Open next: Read the fit', '6 min ago', '2 of 6 checks', 'No']);
+    has(open[0], ['Local LLM: Claude session, RT-1 step 3', `RT-1 from ${short(-4)}`, 'RT-1 on this job', 'RT-1, open next: Read the fit', `RT-1 6 min ago, ${short(-0.1)}`, 'RT-1: 2 of 6 checks']);
+    assert.doesNotMatch(text(open[0]), /wait/i);
     has(done[0], ['Local LLM', 'RT-0', 'Claude session', 'Step 7', show(-9), show(-6), 'Failed', 'Waited for worldsim/old-fit', 'Note: The chat reads the log', `Last seen ${show(-7)}`, '4 of 6 checks', 'No']);
     has(done[1], ['World Sim', 'old-fit', 'gpu, fence', show(-30), show(-28), show(-21), show(-22.5), 'Done', 'No', `Approved ${show(-29.5)}`]);
     // every cell a phone shows as its own line says what it is
     [...open, ...done].forEach((tr) => tr.querySelectorAll('td').forEach((td) => assert.ok(td.dataset.l)));
     assert.equal(open[0].classList.contains('ses'), false);
-    assert.equal(open[1].classList.contains('ses'), true);
+    assert.equal(done[0].classList.contains('ses'), true);
+  });
+});
+
+// His screenshot of 26/12/26 2024 hrs: "if it is not running why is it in baton"
+test('Rig tab: a running job and the session that works on it are one row', () => {
+  const now = Date.now();
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const hrs = (min) => L.hrs(now + min * 60e3, now);
+  const data = sampleData(now);
+  const ses = (session, over) => ({ project: 'localllm', session, step: '2b', worker: 'claude-rig', state: 'running', started: m(-65), since: m(-10), ts: m(-5), waits_for: 'localllm/ui3-attack-6', ...over });
+  const claim = { project: 'localllm', job: 'ui3-attack-6', event: 'claim', ts: m(-6), planned_start: m(-6), eta_end: m(7), holds: ['heavy'] };
+  const start = { project: 'localllm', job: 'ui3-attack-6', event: 'start', ts: m(-6) };
+  data.rig = { now: m(0), writer: { pushed_at: m(-5), alive_at: m(-4), sessions_at: m(-4), workers_at: m(-4) },
+    alive: [{ project: 'localllm', job: 'ui3-attack-6', state: 'running', ts: m(-5) }], lines: [claim, start], sessions: [ses('UI-3')], workers: [] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const again = async () => { d.querySelector('#r-fresh button').click(); await settle(); };
+    const row = (id, i = 0) => { const tr = rowsIn(d, [id])[i]; return tr && Object.fromEntries([...tr.querySelectorAll('td')].map((td) => [td.dataset.l, text(td)])); };
+    const head = (id) => text(d.querySelector(`#${id} .sec`));
+    assert.deepEqual([head('r-baton'), rowsIn(d, ['r-baton']).length, text(d.getElementById('count-rig'))], ['Baton 1 job running', 1, '1']);
+    let r = row('r-baton');
+    assert.equal(r.Job, 'ui3-attack-6 claude-rig, UI-3 step 2b');
+    assert.equal(r.Status, `Running UI-3 working since ${hrs(-10)} (10 min)`);
+    assert.ok(r.Started.endsWith(`UI-3 from ${hrs(-65)}`));
+    assert.ok(r['Last seen'].endsWith(`UI-3 5 min ago, ${hrs(-5)}`));
+    assert.equal(r['Needs you'], 'No');
+    assert.doesNotMatch(text(d.getElementById('r-baton')), /wait/i);
+
+    // two on the same job, one of which needs him
+    data.rig.sessions = [ses('UI-3', { ts: m(-30) }), ses('CH-1', { state: 'needs_gary' })];
+    await again();
+    r = row('r-baton');
+    assert.equal(rowsIn(d, OPEN).length, 1);
+    assert.equal(r.Job, 'ui3-attack-6 claude-rig, CH-1 step 2b claude-rig, UI-3 step 2b');
+    assert.equal(r['Needs you'], 'Yes CH-1');
+    assert.match(r.Status, /CH-1 needs you since/);
+    assert.ok(r['Last seen'].endsWith(`UI-3 no sign of life since ${hrs(-30)}`));
+    assert.match(text(d.getElementById('r-readouts')), /Needs you 1 CH-1$/);
+
+    // the rig went silent
+    data.rig.sessions = [ses('UI-3', { ts: m(-32) })];
+    data.rig.writer = { pushed_at: m(-31), alive_at: m(-31), sessions_at: m(-31), workers_at: m(-31) };
+    await again();
+    assert.match(head('r-baton'), /^Baton not known, /);
+    assert.ok(row('r-baton')['Last seen'].endsWith(`UI-3 last seen ${hrs(-32)}`));
+
+    // the job ended and the line still names it: a row of its own that waits for nothing
+    data.rig.writer = { pushed_at: m(-1), alive_at: m(-1), sessions_at: m(-1), workers_at: m(-1) };
+    data.rig.sessions = [ses('UI-3', { ts: m(-1) })];
+    data.rig.lines = [claim, start, { project: 'localllm', job: 'ui3-attack-6', event: 'end', ts: m(-2), rc: 0 }];
+    await again();
+    assert.equal(head('r-baton'), 'Baton 1 session running');
+    assert.equal(row('r-baton').Status, `Working localllm/ui3-attack-6 ended ${hrs(-2)} Since ${hrs(-10)} (10 min)`);
+
+    // the job is only booked: the session is in Queued under it, and reads as waiting
+    data.rig.lines = [{ ...claim, planned_start: m(30), eta_end: m(60) }];
+    await again();
+    assert.equal(head('r-baton'), 'Baton 0 running');
+    assert.match(row('r-queued', 1).Status, /^Waiting for a job Waits for localllm\/ui3-attack-6 /);
+
+    // it names something the board has never seen: still no waiting in Baton
+    data.rig.sessions = [ses('UI-3', { waits_for: 'a check' })];
+    await again();
+    assert.match(row('r-baton').Status, /^Working With a check /);
   });
 });
 
