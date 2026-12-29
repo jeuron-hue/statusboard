@@ -11,7 +11,7 @@
 // index.html (checks/static.cjs fails if they differ). A new version makes the browser
 // install a fresh worker, and the app shows "A new version is ready" with a Reload button.
 
-const CACHE_VERSION = '0.17.0';
+const CACHE_VERSION = '0.17.1';
 const CACHE = 'statusboard-v' + CACHE_VERSION;
 
 const SHELL = [
@@ -29,6 +29,7 @@ const SHELL = [
   'img/dial.svg',
   'img/dial-dead.svg',
   'img/screw.svg',
+  'img/switch.svg',
   'icons/icon-panel-16.png',
   'icons/icon-panel-24.png',
   'icons/icon-panel-32.png',

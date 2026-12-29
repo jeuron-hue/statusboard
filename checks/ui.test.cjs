@@ -83,6 +83,9 @@ async function boot(opts) {
   if (opts.tab) w.sessionStorage.setItem('sb-tab', opts.tab);
   const fake = fakeSupabase(opts);
   w.supabase = { createClient: () => fake.client };
+  // The clock's own timer, so a test can run it at once instead of waiting.
+  const every = w.setInterval.bind(w);
+  w.setInterval = (fn, ms) => { if (ms === 5e3) w.__tick = fn; return every(fn, ms); };
   w.eval(src('js/logic.js'));
   w.eval(src('js/app.js'));
   await settle();
@@ -111,6 +114,26 @@ test('signed out: only the sign-in form shows', () => page({ signedIn: false, da
   assert.equal(d.getElementById('signin').hidden, false);
   assert.equal(d.getElementById('app').hidden, true);
 }));
+
+test('sign-in panel and header: control room parts, no Lab Book codes', () => page({ signedIn: false, data: sampleData(Date.now()) }, async ({ d }) => {
+  assert.doesNotMatch(text(d.body), /\bSB\b/);
+  assert.equal(d.querySelector('.code'), null);
+  assert.equal(text(d.querySelector('#signin h2')), 'Sign in');
+  const now = Date.now();
+  assert.ok([now, now - 60e3].some((t) => text(d.getElementById('stamp')) === L8(t)), text(d.getElementById('stamp')));
+}));
+
+test('the panel clock runs by itself while signed out, and while signed in with no read', async () => {
+  for (const signedIn of [false, true]) {
+    await page({ signedIn, data: sampleData(Date.now()) }, async ({ w, d, calls }) => {
+      const reads = calls.rpc.length, later = Date.now() + 3 * H;
+      w.eval(`Date.now = () => ${later}`);
+      await w.__tick();
+      assert.equal(text(d.getElementById('stamp')), L8(later));
+      assert.equal(calls.rpc.length, reads);
+    });
+  }
+});
 
 test('wrong password says so and keeps the board hidden', () => page({ signedIn: false, data: sampleData(Date.now()) }, async ({ d, calls }) => {
   d.getElementById('name').value = 'gary';

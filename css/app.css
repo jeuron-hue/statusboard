@@ -61,13 +61,15 @@
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--wall-ink);font:15px/22px var(--font-sans);overflow-x:clip}
-.mono,.code,.readout b,time,td.t{font-family:var(--font-mono);font-variant-ligatures:none;font-variant-numeric:tabular-nums}
+.mono,.clock,.readout b,time,td.t{font-family:var(--font-mono);font-variant-ligatures:none;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 main{max-width:720px;margin:0 auto;padding:12px 12px 40px}
 .title{position:relative;background:url(../img/screw.svg) 6px 6px/11px no-repeat,url(../img/screw.svg) right 6px top 6px/11px no-repeat,url(../img/screw.svg) left 6px bottom 6px/11px no-repeat,url(../img/screw.svg) right 6px bottom 6px/11px no-repeat,var(--paper-raised);color:var(--ink);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px;padding:14px 24px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.title .code{color:var(--ink-muted)}
 .title .sub{color:var(--ink-muted)}
-.code{display:block;font-size:11px;line-height:16px;color:var(--accent);margin-bottom:2px}
+/* the panel clock: date and time in a black counter window, over the Sign out button */
+.side-top{flex:none;display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.clock{margin:4px 0 0;padding:3px 9px;font-size:16px;line-height:20px;text-align:center;background:var(--black);color:var(--plate-ink);border:2px solid;border-color:var(--steel-lo) var(--steel-hi) var(--steel-hi) var(--steel-lo);border-radius:3px}
+.clock span{display:block;white-space:nowrap}
 h1{font:700 23px/28px var(--font-plate);margin:4px 0 6px;display:table;padding:2px 12px;background:var(--black);color:var(--plate-ink);border:1px solid var(--black-hi);border-radius:2px;letter-spacing:.02em}
 h2{font-size:18px;line-height:24px;font-weight:700;margin:0}
 .sub{font-size:13px;line-height:18px;margin:4px 0 0;color:var(--wall-muted)}
@@ -396,8 +398,11 @@ a.hl:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .wait{grid-column:2/4;justify-self:start;margin:3px 0 2px;padding:1px 8px;border:1px solid var(--black);border-radius:3px;font-size:13px;line-height:18px;font-weight:700;background:var(--l-amber);color:var(--l-ink);overflow-wrap:anywhere}
 .wait.gone{background:var(--off);color:var(--off-ink)}
 
-/* sign-in */
+/* sign-in: a name plate beside a switch turned to off (0), since nobody is signed in */
 .signin{margin-top:16px;padding:20px 24px;color:var(--ink);background:url(../img/screw.svg) 6px 6px/11px no-repeat,url(../img/screw.svg) right 6px top 6px/11px no-repeat,url(../img/screw.svg) left 6px bottom 6px/11px no-repeat,url(../img/screw.svg) right 6px bottom 6px/11px no-repeat,var(--paper-raised);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px}
+.signin h2{display:flex;align-items:center;gap:12px;font:700 20px/26px var(--font-plate);letter-spacing:.02em}
+.signin h2::before{content:"";flex:none;width:52px;height:52px;background:url(../img/switch.svg) center/100% no-repeat}
+.signin h2 span{padding:2px 12px;background:var(--black);color:var(--plate-ink);border:1px solid var(--black-hi);border-radius:2px}
 .signin label{display:block;font-weight:700;margin-top:12px}
 .signin .sub{color:var(--ink-muted)}
 .signin .row-btn{margin-top:16px}

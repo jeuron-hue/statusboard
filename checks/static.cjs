@@ -70,7 +70,7 @@ const REQUIRED = [
   'vendor/fonts/pt-sans-latin-400-normal.woff2', 'vendor/fonts/pt-sans-latin-700-normal.woff2',
   'vendor/fonts/pt-sans-narrow-latin-700-normal.woff2', 'vendor/fonts/pt-mono-latin-400-normal.woff2',
   'vendor/fonts/LICENSE-pt-sans.txt', 'vendor/fonts/LICENSE-pt-mono.txt',
-  'img/dial.svg', 'img/dial-dead.svg', 'img/screw.svg',
+  'img/dial.svg', 'img/dial-dead.svg', 'img/screw.svg', 'img/switch.svg',
   ...[16, 24, 32, 48, 64, 96, 128, 192, 256, 512].map((s) => `icons/icon-panel-${s}.png`), 'icons/icon-panel-maskable-512.png', 'icons/apple-touch-icon-panel.png',
   'supabase/migrations/0001_board.sql',
   'checks/static.cjs', 'checks/logic.test.cjs', 'checks/ui.test.cjs', 'checks/rig_push_test.py', 'tools/icons.py', 'tools/rig_push.py', 'tools/rig_news.py', 'tools/rig_alive.py', 'tools/rig_line.py',

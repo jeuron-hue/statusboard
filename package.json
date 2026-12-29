@@ -1,6 +1,6 @@
 {
   "name": "statusboard",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "private": true,
   "description": "Gary's phone status board: a tile for each of his apps with its status, project progress, the shared rig bookings, the rig news and who can message whom on the relay.",
   "scripts": {
