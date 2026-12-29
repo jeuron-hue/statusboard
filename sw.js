@@ -11,7 +11,7 @@
 // index.html (checks/static.cjs fails if they differ). A new version makes the browser
 // install a fresh worker, and the app shows "A new version is ready" with a Reload button.
 
-const CACHE_VERSION = '0.11.3';
+const CACHE_VERSION = '0.12.0';
 const CACHE = 'statusboard-v' + CACHE_VERSION;
 
 const SHELL = [
@@ -29,10 +29,18 @@ const SHELL = [
   'img/dial.svg',
   'img/dial-dead.svg',
   'img/screw.svg',
-  'icons/icon-green-192.png',
-  'icons/icon-green-512.png',
-  'icons/icon-green-maskable-512.png',
-  'icons/apple-touch-icon-green.png',
+  'icons/icon-panel-16.png',
+  'icons/icon-panel-24.png',
+  'icons/icon-panel-32.png',
+  'icons/icon-panel-48.png',
+  'icons/icon-panel-64.png',
+  'icons/icon-panel-96.png',
+  'icons/icon-panel-128.png',
+  'icons/icon-panel-192.png',
+  'icons/icon-panel-256.png',
+  'icons/icon-panel-512.png',
+  'icons/icon-panel-maskable-512.png',
+  'icons/apple-touch-icon-panel.png',
 ];
 
 self.addEventListener('install', (event) => {

@@ -2,6 +2,17 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.12.0, 29/12/26 0906 hrs, control room look
+- New look on every tab and the sign-in screen: a 1980s control room with painted steel panels, name plates, push-button tabs that light up when pressed, counter windows and lamps. It follows the phone's light or dark setting as before. What each tab shows, and its words, are the same.
+- Lamp colours mean the same everywhere: green works, ivory waits, amber wants your eye, red is trouble, an unlit lamp is over or idle.
+- Baton is a green screen, and each news topic is a small one.
+- A dial over the free space of D: and E:, 0 to 500 GB, with the 40 GB and 100 GB marks in red and amber.
+- Projects that need you, chats with something to read and the breach watch are alarm tiles, lit amber all over.
+- Anything with no fresh reading looks switched off: counters, dials, Baton when the rig is silent, news from before today, and an On track lamp not updated for over 2 days.
+- New icon, one lit button on a green steel panel, under new file names. The sizes Windows uses for the taskbar, Start menu and browser tab are each drawn for that size.
+- rig_line.py's help text and the notes for Claude name the folder the rig now runs its senders from. No rig script works differently.
+- Tests for the dials, for parts that look switched off and for the Windows icon sizes.
+
 ## v0.11.3, 26/12/26 2027 hrs
 - Rig tab: a running job and the Claude session that works on it are one row in Baton, not two. The session's name and step are under the job's name, and its start, time at work, last sign of life, progress and whether it needs you are in the same columns, each with its name in front.
 - Nothing in Baton reads as waiting. A session whose job is only booked is in Queued under that job.

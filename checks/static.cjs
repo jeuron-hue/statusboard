@@ -66,13 +66,12 @@ function changelogProblems(text, appVersion) {
 // ---------- files ----------
 const REQUIRED = [
   'index.html', 'manifest.webmanifest', 'sw.js', 'css/app.css', 'js/app.js', 'js/logic.js',
-  'icons/icon-green-192.png', 'icons/icon-green-512.png', 'icons/icon-green-maskable-512.png', 'icons/apple-touch-icon-green.png',
   'vendor/supabase-js-2.117.2.umd.js',
   'vendor/fonts/pt-sans-latin-400-normal.woff2', 'vendor/fonts/pt-sans-latin-700-normal.woff2',
   'vendor/fonts/pt-sans-narrow-latin-700-normal.woff2', 'vendor/fonts/pt-mono-latin-400-normal.woff2',
   'vendor/fonts/LICENSE-pt-sans.txt', 'vendor/fonts/LICENSE-pt-mono.txt',
   'img/dial.svg', 'img/dial-dead.svg', 'img/screw.svg',
-  'icons/icon-panel-192.png', 'icons/icon-panel-512.png', 'icons/icon-panel-maskable-512.png', 'icons/apple-touch-icon-panel.png',
+  ...[16, 24, 32, 48, 64, 96, 128, 192, 256, 512].map((s) => `icons/icon-panel-${s}.png`), 'icons/icon-panel-maskable-512.png', 'icons/apple-touch-icon-panel.png',
   'supabase/migrations/0001_board.sql',
   'checks/static.cjs', 'checks/logic.test.cjs', 'checks/ui.test.cjs', 'checks/rig_push_test.py', 'tools/icons.py', 'tools/rig_push.py', 'tools/rig_news.py', 'tools/rig_alive.py', 'tools/rig_line.py',
   'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'package.json', 'package-lock.json', '.gitattributes', '.gitignore',
@@ -158,6 +157,8 @@ if (exists('manifest.webmanifest')) {
   // jeuron-hue.github.io/ and clash with any other app there that does the same (21/12/26).
   if (man.id !== '/statusboard/') fail(`manifest id is ${JSON.stringify(man.id)}, must be "/statusboard/" so no other app on this site shares it`);
   if (!man.icons.some((i) => i.purpose === 'maskable')) fail('manifest has no maskable icon');
+  // Windows shows 16 to 64 px in the taskbar, Start menu and window: drawn sizes, not shrunk ones.
+  [16, 24, 32, 48, 64, 256].forEach((s) => { if (!man.icons.some((i) => i.sizes === `${s}x${s}` && i.purpose === 'any')) fail(`manifest has no ${s} px icon for Windows`); });
   man.icons.forEach((i) => {
     if (!exists(i.src)) { fail(`manifest icon ${i.src} missing`); return; }
     const { w, h } = pngInfo(i.src);

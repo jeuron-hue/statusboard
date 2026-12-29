@@ -23,6 +23,7 @@
   --lit:#FFE993; --lit-mid:#FFF9DC; --lit-edge:#E9B93C; --lit-ink:#1A1D17;
   /* lamps */
   --l-green:#7FD98A; --l-ivory:#FFF8DF; --l-amber:#FFB52E; --l-red:#B3231B; --l-ink:#14170F; --l-red-ink:#FFFFFF;
+  --tile:#F7AE2B; --tile-hi:#FFD27A;
   --l-off:#A9A68E; --l-off-ink:#1A1D17;
   /* the green screen */
   --scr:#0C1D12; --scr-glow:#173A22; --scr-ink:#A6F5B0; --scr-muted:#74C783; --scr-line:#23502F;
@@ -46,9 +47,10 @@
   --ink:#F0ECDA; --ink-muted:#C0BDA9;
   --black:#0B0D0A; --black-hi:#4A4D43;
   --cap:#55544A; --cap-hi:#6C6B5D; --cap-lo:#2A2A23; --cap-ink:#F0ECDA;
+  --tile:#D9921C; --tile-hi:#F2B955;
   --l-off:#55544A; --l-off-ink:#F0ECDA; --l-red:#D3392E;
   --scr:#07150B; --scr-glow:#103019;
-  --off:#1D1F1A; --off-ink:#B9B9A8; --off-face:#4C4D45;
+  --off:#1D1F1A; --off-ink:#B9B9A8; --off-face:#66675C;
   --face:#D9D2B4;
   --accent:#A9D9B4; --accent-soft:#2F4034; --on-accent:#11161B;
   --accent-2:#E8CF86; --accent-2-soft:#3F3A22;
@@ -68,7 +70,7 @@ main{max-width:720px;margin:0 auto;padding:12px 12px 40px}
 .code{display:block;font-size:11px;line-height:16px;color:var(--accent);margin-bottom:2px}
 h1{font:700 23px/28px var(--font-plate);margin:4px 0 6px;display:table;padding:2px 12px;background:var(--black);color:var(--plate-ink);border:1px solid var(--black-hi);border-radius:2px;letter-spacing:.02em}
 h2{font-size:18px;line-height:24px;font-weight:700;margin:0}
-.sub{font-size:13px;line-height:18px;margin:4px 0 0;color:var(--ink-muted)}
+.sub{font-size:13px;line-height:18px;margin:4px 0 0;color:var(--wall-muted)}
 button,.btn{font:700 15px/20px var(--font-sans);min-height:44px;padding:0 14px;border-radius:4px;border:2px solid var(--black);background:linear-gradient(var(--cap-hi),var(--cap) 45%,var(--cap-lo));color:var(--cap-ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 button:active,.btn:active{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
 button.primary{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
@@ -98,6 +100,8 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
 .readout.r-stop b{background:var(--l-red);color:var(--l-red-ink)}
 .readout.r-stop small{color:var(--fail);font-weight:700}
 .readout.r-warn small{color:var(--watch);font-weight:700}
+/* a blocked project is trouble */
+#p-readouts .readout.r-block b{background:var(--l-red);color:var(--l-red-ink)}
 /* no fresh reading: the window is dark and the dial is switched off */
 .readout.r-off b{background:var(--off);color:var(--off-ink)}
 /* free space: warn mark (100 GB or less) in amber, stop mark (40 GB or less) in red */
@@ -114,22 +118,25 @@ section{margin-top:16px}
 .note p{margin:4px 0 0}
 .empty{color:var(--wall-muted);padding:12px 0;margin:0}
 details{margin-top:12px}
-summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--wall-ink);font-weight:700}
+summary{cursor:pointer;min-height:44px;display:table;padding:9px 14px;line-height:22px;border:2px solid var(--black);border-radius:4px;background:linear-gradient(var(--cap-hi),var(--cap) 45%,var(--cap-lo));color:var(--cap-ink);font-weight:700}
+details[open]>summary{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
 
-/* progress rows */
-.list{display:grid;gap:8px;margin-top:8px}
-.row{display:flex;flex-direction:column;align-items:flex-start;background:var(--paper-raised);border:1px solid var(--line);border-left-width:6px;border-radius:4px;padding:12px}
-.row.needs_you{border-left-color:var(--need);background:linear-gradient(var(--need-soft),var(--need-soft)),var(--paper-raised)}
-.row.blocked{border-left-color:var(--block);background:linear-gradient(var(--block-soft),var(--block-soft)),var(--paper-raised)}
-.row.on_track{border-left-color:var(--ok);background:linear-gradient(var(--ok-soft),var(--ok-soft)),var(--paper-raised)}
-.row.idle{border-left-color:var(--idle);background:linear-gradient(var(--idle-soft),var(--idle-soft)),var(--paper-raised)}
+/* progress cards: steel plates with a lit legend. One that needs Gary is an alarm tile, lit amber
+   all over; the relay's inbox and the breach watch use the same tile */
+.list{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
+.row,.breach{border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px;padding:12px;background:var(--paper-raised);color:var(--ink)}
+.row{display:flex;flex-direction:column;align-items:flex-start}
+.row.idle{background:var(--steel-2)}
+.row.needs_you,.breach{border:4px solid var(--black);border-radius:6px;padding:10px;background:radial-gradient(ellipse at center,var(--tile-hi),var(--tile) 80%);color:var(--l-ink)}
 .top{align-self:stretch;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.name{font-weight:700;font-size:17px;line-height:22px}
-.tag{display:inline-block;flex:none;font-size:12px;line-height:18px;padding:1px 8px;border-radius:4px;white-space:nowrap;font-weight:700}
-.tag.needs_you{background:var(--need);color:var(--on-state)}
-.tag.blocked{background:var(--block);color:var(--on-state)}
-.tag.on_track{background:var(--ok);color:var(--on-state)}
-.tag.idle{border:1px dashed var(--idle);color:var(--idle);padding:0 7px}
+.name{font:700 18px/22px var(--font-plate);letter-spacing:.01em}
+.tag{display:inline-block;flex:none;font-size:13px;line-height:18px;padding:1px 9px;border:1px solid var(--black);border-radius:3px;white-space:nowrap;font-weight:700;color:var(--l-ink)}
+.tag.needs_you{background:var(--black);color:var(--l-amber)}
+.tag.blocked{background:var(--l-red);color:var(--l-red-ink)}
+.tag.on_track{background:var(--l-green)}
+.tag.idle{background:var(--l-off);color:var(--l-off-ink)}
+/* on track by its last word, but that word is over 2 days old: the lamp is out */
+.row.old .tag.on_track{background:var(--off);color:var(--off-ink)}
 .next{margin:4px 0 0}
 .detail{margin:4px 0 0;font-size:13px;line-height:18px;color:var(--ink-muted)}
 .meta{display:flex;flex-wrap:wrap;gap:2px 12px;margin:6px 0 8px;font-size:12px;line-height:18px;color:var(--ink-muted)}
@@ -137,9 +144,8 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var
 .meta .who{font-weight:700;color:var(--ink)}
 .meta .due{color:var(--accent);font-weight:700}
 .meta .old{color:var(--watch);font-weight:700}
-.open{margin-top:auto;color:var(--accent);border-color:var(--line-strong)}
-.row.needs_you .open{background:var(--need);border-color:var(--need);color:var(--on-state)}
-.row.blocked .open{background:var(--block);border-color:var(--block);color:var(--on-state)}
+.row.needs_you :is(.detail,.meta,.who,.due,.old){color:var(--l-ink)}
+.open{margin-top:auto}
 
 /* rig table */
 table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;line-height:18px;margin-top:12px;background:var(--paper-raised);color:var(--ink);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px}
@@ -252,63 +258,70 @@ td.words .job ~ .with{color:var(--ink)}
   .stack #r-baton td,.stack #r-baton .sec th{background:transparent}
 }
 
-/* news: breach watch on top in the needs-you colour, then one card per site with its status chip
-   (OK green, PARTIAL watch, blocked or failed in the fail colour) and its headlines as links */
-.note.stale{background:var(--block-soft);border-color:var(--watch)} .note.stale .stamp{color:var(--watch)}
-.breach{margin-top:12px;background:var(--need-soft);border:2px solid var(--need);border-radius:4px;padding:12px}
-.breach-h{font:400 13px/18px var(--font-mono);letter-spacing:.06em;color:var(--need)}
-.site{background:var(--paper-raised);border:1px solid var(--line);border-left-width:6px;border-radius:4px;padding:12px}
-.site.t-ok{border-left-color:var(--ok)} .site.t-watch{border-left-color:var(--watch)} .site.t-fail{border-left-color:var(--fail)}
-.chip{display:inline-block;flex:none;font-size:12px;line-height:18px;padding:1px 8px;border-radius:4px;white-space:nowrap;font-weight:700;color:var(--on-state)}
-.chip.t-ok{background:var(--ok)} .chip.t-watch{background:var(--watch)} .chip.t-fail{background:var(--fail)}
+/* news: breach watch on top as an alarm tile, then a bank of small green screens, one a topic in
+   Gary's order, headlines newest first with their site. News from before today switches the
+   screens off. Each site's status folds away under Sources: OK green, PARTIAL amber, else red */
+.note.stale{border-color:var(--watch)} .note.stale .stamp{color:var(--watch)}
+.breach{margin-top:12px}
+.breach-h{font:700 17px/22px var(--font-plate);letter-spacing:.06em}
 .hls{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
 .hls li{border-top:1px solid var(--line);padding-top:8px}
 .hls li:first-child{border-top:0;padding-top:0}
-.row,.site,.topic,.peer,.breach,.signin{color:var(--ink)}
+.breach .hls li{border-color:#8A5A00}
 .hl{font-weight:700;overflow-wrap:anywhere}
-a.hl{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
-.hmeta{display:block;font:12px/16px var(--font-mono);color:var(--ink-muted);margin-top:2px}
-.hsum{margin:4px 0 0;font-size:13px;line-height:18px;color:var(--ink-muted)}
-
-/* news by topic (20/12/26): one card per topic in Gary's order, headlines newest first with
-   their site; the site status chips fold away under Sources */
-.topic{background:var(--paper-raised);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:4px;padding:12px}
-.topic .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.topic h2.name{font-size:17px;line-height:22px}
+a.hl{color:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+a.hl:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.hmeta{display:block;font:12px/16px var(--font-mono);margin-top:2px}
+.hsum{margin:4px 0 0;font-size:13px;line-height:18px}
+.topic{padding:12px 12px 14px;border:9px solid var(--black);border-bottom-width:13px;border-radius:22px;background:radial-gradient(ellipse at 50% 30%,var(--scr-glow),var(--scr) 80%);color:var(--scr-ink)}
+.topic .top{align-items:center}
+.topic .name{margin:0;padding:1px 9px;border-radius:2px;background:var(--scr-ink);color:var(--scr);font-size:17px}
+.topic .hls{margin-top:10px} .topic .hls li{border-color:var(--scr-line)}
+.topic :is(.tcount,.hmeta,.hsum,.detail){color:var(--scr-muted)}
+.off .topic{background:var(--off);color:var(--off-ink)}
+.off .topic .name{background:var(--off-ink);color:#22251F}
+.off .topic .hls li{border-color:#55584C}
+.off .topic :is(.tcount,.hmeta,.hsum,.detail){color:var(--off-ink)}
 .tcount{font:400 13px/18px var(--font-mono);color:var(--ink-muted)}
 .tnote{grid-column:1/-1}
 .sources{grid-column:1/-1;margin-top:4px}
-.sources summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
-.sources .site{margin-top:8px;padding:8px 12px}
-.sources .site .detail{margin:4px 0 0}
+.site{margin-top:8px;padding:8px 12px;background:var(--paper-raised);color:var(--ink);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px}
+.site .detail{margin:4px 0 0}
+.chip{display:inline-block;flex:none;font-size:13px;line-height:18px;padding:1px 9px;border:1px solid var(--black);border-radius:3px;white-space:nowrap;font-weight:700;color:var(--l-ink)}
+.chip.t-ok{background:var(--l-green)} .chip.t-watch{background:var(--l-amber)} .chip.t-fail{background:var(--l-red);color:var(--l-red-ink)}
 
-/* relay: the chats with something to read on top, then one card per name with everyone it can
+/* relay: the chats with something to read on top, then one plate per name with everyone it can
    message; three columns (chat, Duet, Code) on wide screens */
-.y-h{font-size:17px;line-height:22px;margin-top:20px}
+.y-h{font:700 19px/24px var(--font-plate);margin-top:20px}
 .y-find{display:block;font-weight:700;margin-top:12px}
-#y-find{display:block;width:100%;max-width:420px;min-height:44px;margin-top:4px;padding:0 10px;font:16px var(--font-sans);color:var(--ink);background:var(--paper-raised);border:1px solid var(--line-strong);border-radius:4px}
+/* what is typed shows in a black counter window */
+#y-find,.signin input{display:block;width:100%;min-height:44px;margin-top:4px;padding:0 12px;font:16px var(--font-sans);color:var(--plate-ink);background:var(--black);border:2px solid;border-color:var(--steel-lo) var(--steel-hi) var(--steel-hi) var(--steel-lo);border-radius:3px}
+#y-find{max-width:420px}
+#y-find::placeholder{color:var(--plate-muted);opacity:1}
 .side .ses-h{margin-bottom:8px}
-.peer{background:var(--paper-raised);border:1px solid var(--line);border-radius:4px;padding:10px 12px;margin-bottom:8px}
-.peer.alone{background:transparent;border:1px dashed var(--line-strong)}
-.peer h4.name{margin:0;font-size:15px;line-height:20px;overflow-wrap:anywhere}
+.peer{background:var(--paper-raised);color:var(--ink);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px;padding:10px 12px;margin-bottom:8px}
+.peer.alone{background:transparent;color:var(--wall-ink);border:1px dashed var(--wall-muted)}
+.peer.alone .tcount{color:var(--wall-muted)}
+.peer h4.name{margin:0;font-size:17px;line-height:20px;overflow-wrap:anywhere}
 .peer .tcount{flex:none}
 .peers{list-style:none;margin:6px 0 0;padding:0}
-.peers li{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:0 8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0}
+.peers li{display:grid;grid-template-columns:50px minmax(0,1fr) auto;gap:0 8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0}
 .peers li:last-child{padding-bottom:0}
-.peers .ptag{justify-self:start;font-size:11px;line-height:16px;padding:0 5px}
-.pn{overflow-wrap:anywhere;line-height:20px}
-.when{font:12px/18px var(--font-mono);color:var(--ink-muted);white-space:nowrap}
-.wait{grid-column:2/-1;font-size:13px;line-height:18px;font-weight:700;color:var(--need);overflow-wrap:anywhere}
-.wait.gone{color:var(--watch)}
+.peers .ptag{grid-column:1;justify-self:start;font-size:12px;line-height:16px;padding:0 5px}
+.pn{grid-column:2;overflow-wrap:anywhere;line-height:20px}
+.when{grid-column:3;font:12px/18px var(--font-mono);color:var(--ink-muted);white-space:nowrap}
+.wait{grid-column:2/4;justify-self:start;margin:3px 0 2px;padding:1px 8px;border:1px solid var(--black);border-radius:3px;font-size:13px;line-height:18px;font-weight:700;background:var(--l-amber);color:var(--l-ink);overflow-wrap:anywhere}
+.wait.gone{background:var(--off);color:var(--off-ink)}
 
 /* sign-in */
-.signin{background:var(--paper-raised);border:1px solid var(--line);border-radius:6px;padding:16px;margin-top:16px}
+.signin{margin-top:16px;padding:20px 24px;color:var(--ink);background:url(../img/screw.svg) 6px 6px/11px no-repeat,url(../img/screw.svg) right 6px top 6px/11px no-repeat,url(../img/screw.svg) left 6px bottom 6px/11px no-repeat,url(../img/screw.svg) right 6px bottom 6px/11px no-repeat,var(--paper-raised);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px}
 .signin label{display:block;font-weight:700;margin-top:12px}
-.signin input{display:block;width:100%;min-height:44px;margin-top:4px;padding:0 10px;font:15px var(--font-sans);color:var(--ink);background:var(--paper);border:1px solid var(--line-strong);border-radius:4px}
+.signin .sub{color:var(--ink-muted)}
 .signin .row-btn{margin-top:16px}
-.err{color:var(--fail);font-weight:700;margin:12px 0 0}
+button:disabled{background:var(--cap);color:var(--cap-ink);cursor:default}
+/* an error is trouble, so it is a red alarm tile */
+.err{margin:12px 0 0;padding:8px 12px;border:3px solid var(--black);border-radius:4px;background:var(--l-red);color:var(--l-red-ink);font-weight:700}
 .update{position:fixed;left:12px;right:12px;bottom:12px;max-width:696px;margin:0 auto;display:flex;gap:8px;align-items:center;justify-content:space-between;background:var(--band);color:var(--band-ink);border-radius:4px;padding:8px 8px 8px 14px;z-index:9}
-.update button{background:var(--paper-raised);color:var(--ink)}
 footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);text-align:center}
 @media(max-width:420px){.readout b{font-size:19px;line-height:24px;padding:3px 5px}}
 /* four tabs on a phone: each as wide as its own words and count need, not a quarter each */

@@ -1,8 +1,13 @@
 # Draws the statusboard icons: one lit push-button in a black bezel on a hospital green steel
 # panel (the 1980s control room look, 29/12/26). Green stays this app's own icon colour, so it is
-# still told apart by colour first, and the lit square is the shape. The bezel and button are the
-# whole picture at 48 px; the four screws only show at large sizes. Maskable keeps everything
-# inside the 80 % safe zone.
+# still told apart by colour first, and the lit square is the shape. Maskable keeps everything
+# inside the 80 % safe zone. The sizes Windows shows (16 to 64 px in the taskbar, Start menu,
+# window and browser tab) are each drawn for that size, on whole pixels: no screws, no rim, a
+# bigger button.
+#   python3 tools/icons.py icons                    the app's own files
+#   python3 tools/icons.py icons statusboard.ico    also one Windows .ico for a shortcut
+import io
+import struct
 import sys
 from PIL import Image, ImageDraw
 PANEL = (0x4E, 0x9A, 0x76)    # hospital green, a shade stronger than the page's wall
@@ -46,9 +51,43 @@ def draw(size, inset, rounded):
     ImageDraw.Draw(cap).rounded_rectangle([0, 0, n - 1, n - 1], radius=int(n * .1), fill=255)
     im.paste(glow(n), (int(a + m), int(a + m)), cap)
     return im.resize((size, size), Image.LANCZOS)
+def small(size):
+    # frame and bezel in whole pixels, so the edges stay sharp on a taskbar
+    frame, bezel = {16: (2, 1), 24: (3, 2), 32: (4, 3), 48: (6, 5), 64: (8, 6)}[size]
+    k = 8
+    S = size * k
+    im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, S - 1, S - 1], radius=int(S * .16), fill=PANEL)
+    a = frame * k
+    d.rounded_rectangle([a, a, S - a - 1, S - a - 1], radius=int(S * .08), fill=BLACK)
+    m = (frame + bezel) * k
+    n = S - 2 * m
+    cap = Image.new('L', (n, n), 0)
+    ImageDraw.Draw(cap).rounded_rectangle([0, 0, n - 1, n - 1], radius=int(n * .08), fill=255)
+    im.paste(glow(n), (m, m), cap)
+    return im.resize((size, size), Image.BOX)
+def ico(path):
+    # 16 to 64 px as plain bitmaps, which every Windows dialog reads, and 256 px as PNG
+    parts = []
+    for size in (16, 24, 32, 48, 64):
+        im = small(size)
+        rows = b''.join(im.crop((0, y, size, y + 1)).tobytes('raw', 'BGRA') for y in range(size - 1, -1, -1))
+        mask = bytes(((size + 31) // 32) * 4 * size)
+        parts.append((size, struct.pack('<IiiHHIIiiII', 40, size, size * 2, 1, 32, 0, len(rows) + len(mask), 0, 0, 0, 0) + rows + mask))
+    png = io.BytesIO()
+    draw(256, 0.17, True).save(png, 'PNG')
+    parts.append((256, png.getvalue()))
+    at = 6 + 16 * len(parts)
+    head = struct.pack('<HHH', 0, 1, len(parts))
+    for size, data in parts:
+        head += struct.pack('<BBBBHHII', size % 256, size % 256, 0, 0, 1, 32, len(data), at)
+        at += len(data)
+    with open(path, 'wb') as f: f.write(head + b''.join(data for _, data in parts))
 if __name__ == '__main__':
     out = sys.argv[1]
-    draw(192, 0.17, True).save(f'{out}/icon-panel-192.png')
-    draw(512, 0.17, True).save(f'{out}/icon-panel-512.png')
+    for size in (16, 24, 32, 48, 64): small(size).save(f'{out}/icon-panel-{size}.png')
+    for size in (96, 128, 192, 256, 512): draw(size, 0.17, True).save(f'{out}/icon-panel-{size}.png')
     draw(512, 0.25, False).save(f'{out}/icon-panel-maskable-512.png')
     draw(180, 0.18, False).convert('RGB').save(f'{out}/apple-touch-icon-panel.png')
+    if len(sys.argv) > 2: ico(sys.argv[2])

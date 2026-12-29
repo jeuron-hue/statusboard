@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.11.3';
+  const APP_VERSION = '0.12.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -47,16 +47,21 @@
   let newsData = null, newsAt = NaN;
   let relayData = null, relayAt = NaN;
   let timer = null, busy = false;
+  // Reads that failed the last time they were tried, by tab. A tab with no fresh reading looks switched
+  // off: its counters go dark, but one that needs Gary or shows trouble stays lit.
+  const cut = {};
+  const lamp = (cls, dead) => cls || (dead ? 'r-off' : '');
 
   // ---------- Progress tab ----------
   function drawProgress() {
     const now = Date.now();
     const v = L.progressView(progressRows || [], now);
+    const dead = !progressRows || cut.progress;
     const ro = clear($('p-readouts'));
     add(ro,
-      readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].name : 'Nothing waiting', v.needs.length ? 'r-need' : ''),
-      readout('Blocked', String(v.blocked.length), v.blocked[0] ? v.blocked[0].name : 'None', v.blocked.length ? 'r-block' : ''),
-      readout('Next date', v.next ? L.dstr(v.next.due) : 'None', v.next ? v.next.name : 'No dates set'));
+      readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].name : 'Nothing waiting', lamp(v.needs.length ? 'r-need' : '', dead)),
+      readout('Blocked', String(v.blocked.length), v.blocked[0] ? v.blocked[0].name : 'None', lamp(v.blocked.length ? 'r-block' : '', dead)),
+      readout('Next date', v.next ? L.dstr(v.next.due) : 'None', v.next ? v.next.name : 'No dates set', lamp('', dead)));
     setCount('count-progress', v.needs.length, `${v.needs.length} need you`);
 
     const fresh = clear($('p-fresh'));
@@ -74,7 +79,7 @@
     v.idle.forEach((r) => add(idle, areaRow(r, now)));
   }
   function areaRow(r, now) {
-    const row = el('article', 'row ' + r.state);
+    const row = el('article', 'row ' + r.state + (L.isStale(r, now) ? ' old' : ''));
     const top = add(el('div', 'top'), el('span', 'name', r.name), el('span', 'tag ' + r.state, L.STATE[r.state][0]));
     add(row, top);
     if (r.next) add(row, el('p', 'next', r.next));
@@ -136,7 +141,7 @@
 
     const n = rows.running;
     const baton = section('r-baton', 'Baton', L.runningText(n, ctx.quiet));
-    if (ctx.quiet) baton.className = 'off';
+    if (ctx.dead) baton.className = 'off';
     if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, ctx.quiet ? 'Nothing was running when the rig last sent.' : 'Nothing is running now.');
     draw(baton, rows.baton, ctx);
     const queued = section('r-queued', 'Queued', `${rows.waiting} waiting`);
@@ -284,7 +289,8 @@
       return { b, lost: a.kind === 'lost', seen: a.kind === 'fresh' ? `, seen ${L.agoText(alive.clock - a.ts)}` : a.kind === 'lost' ? ', no sign of life' : '' };
     });
     // Sessions book nothing, so the rig is free beside them, and the small text names them.
-    const quiet = signals.quiet || ses.quiet;
+    const quiet = signals.quiet || ses.quiet, last = rigData && rigData.writer && rigData.writer.pushed_at ? L.t(rigData.writer.pushed_at) : NaN;
+    const dead = quiet || !!cut.rig || !Number.isFinite(last) || now - last > L.WRITER_QUIET;
     const at = (quiet ? [] : rows.alone).map((s) => (s.worker ? `${s.worker} is on ${s.session}` : `Claude session ${s.session} is running`));
     const nowOn = !on.length ? ['Free', [v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked', ...at]]
       : on.length === 1 ? [on[0].b.job, L.pname(on[0].b.project) + on[0].seen]
@@ -296,16 +302,15 @@
     const needs = [...v.needs.map((b) => b.job), ...ses.needs.map((s) => s.session)];
     const ro = clear($('r-readouts'));
     add(ro,
-      readout('Rig now', ...nowOn, on.some((o) => o.lost) ? 'r-stop' : quiet ? 'r-off' : on.length ? 'r-ok' : ''),
-      readout('Free from', ...free, quiet ? 'r-off' : ''),
-      readout('Needs you', String(needs.length), needs.join(', ') || 'Nothing waiting', needs.length ? 'r-need' : quiet ? 'r-off' : ''));
+      readout('Rig now', ...nowOn, on.some((o) => o.lost) ? 'r-stop' : dead ? 'r-off' : on.length ? 'r-ok' : ''),
+      readout('Free from', ...free, lamp('', dead)),
+      readout('Needs you', String(needs.length), needs.join(', ') || 'Nothing waiting', lamp(needs.length ? 'r-need' : '', dead)));
     // The tab count is the rows of Baton and Queued, and the failures that need Gary.
     const nSes = ses.open.length;
     setCount('count-rig', rows.baton.length + rows.queued.length + rows.needs, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}`
       + (nSes ? `, ${nSes} Claude session${nSes === 1 ? '' : 's'}` : '') + `, ${needs.length} waiting on you`, needs.length > 0);
 
     const fresh = clear($('r-fresh'));
-    const last = rigData && rigData.writer && rigData.writer.pushed_at ? L.t(rigData.writer.pushed_at) : NaN;
     fresh.append(Number.isFinite(last) ? `Rig sent the board ${L.dt(last)} (${L.ago(now - last)} ago). ` : '');
     if (Number.isFinite(rigAt)) fresh.append(`Checked ${L.hstr(rigAt)} hrs.`);
     add(fresh, refreshButton());
@@ -316,7 +321,7 @@
     const sent = Number.isFinite(last) ? `Sent ${L.hstr(last)} hrs, ${L.dstr(last)}` : 'Not sent yet';
     [['D: free', w.free_d_gb], ['E: free', w.free_e_gb]].forEach(([label, gb]) => {
       const m = L.diskMark(gb);
-      const old = m === 'none' || !Number.isFinite(last) || now - last > L.WRITER_QUIET;
+      const old = m === 'none' || !!cut.rig || !Number.isFinite(last) || now - last > L.WRITER_QUIET;
       const box = readout(label, L.diskText(gb), L.DISK_WORD[m] || sent, [m === 'stop' ? 'r-stop' : m === 'warn' ? 'r-warn' : '', old ? 'r-off' : ''].filter(Boolean).join(' '));
       box.insertBefore(dial(gb, old), box.children[1]);
       add(disks, box);
@@ -351,7 +356,7 @@
     const focused = document.activeElement && document.activeElement.id === 'r-done-sum';
     clear(box);
     if (rigData) {
-      add(box, rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive, quiet }),
+      add(box, rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive, quiet, dead }),
         el('p', 'fresh', 'Last seen alive means the job or session was open then, not that it is getting anywhere. Unknown means it sends no signal, not that it has stopped.'));
       if (focused && $('r-done-sum')) $('r-done-sum').focus();
     } else add(box, el('p', 'empty', 'Loading.'));
@@ -378,18 +383,21 @@
     const breach = clear($('n-breach'));
     const list = clear($('n-sites'));
     const fresh = clear($('n-fresh'));
+    // News from before today is no fresh reading either: its counters and screens are off.
+    const dead = !!(v.stale || cut.news);
+    list.classList.toggle('off', !!v.stale);
     if (!v.has) {
       setCount('count-news', 0, 'No news yet');
-      add(ro, readout('News run', 'None', 'Nothing sent yet'), readout('Sites read', '0', ''), readout('Breach watch', '0', ''));
+      add(ro, readout('News run', 'None', 'Nothing sent yet', 'r-off'), readout('Sites read', '0', '', 'r-off'), readout('Breach watch', '0', '', 'r-off'));
       if (Number.isFinite(newsAt)) fresh.append(`Checked ${L.hstr(newsAt)} hrs.`);
       add(fresh, refreshButton());
       add(list, el('p', 'empty', newsData ? 'No news on the board yet. It fills once the rig sends news.json.' : 'Loading.'));
       return;
     }
     add(ro,
-      readout('News run', Number.isFinite(v.runMs) ? L.dstr(v.runMs) : '?', v.start && v.end ? `${v.start} to ${v.end} hrs` : '', v.stale ? 'r-block' : 'r-ok'),
-      readout('Sites read', `${v.read} of ${v.total}`, `${v.headlines} headline${v.headlines === 1 ? '' : 's'}`, v.read < v.total ? 'r-block' : ''),
-      readout('Breach watch', String(v.breach.length), v.breach[0] ? v.breach[0].title : 'Nothing flagged', v.breach.length ? 'r-need' : ''));
+      readout('News run', Number.isFinite(v.runMs) ? L.dstr(v.runMs) : '?', v.start && v.end ? `${v.start} to ${v.end} hrs` : '', dead ? 'r-off' : 'r-ok'),
+      readout('Sites read', `${v.read} of ${v.total}`, `${v.headlines} headline${v.headlines === 1 ? '' : 's'}`, dead ? 'r-off' : v.read < v.total ? 'r-block' : ''),
+      readout('Breach watch', String(v.breach.length), v.breach[0] ? v.breach[0].title : 'Nothing flagged', lamp(v.breach.length ? 'r-need' : '', dead)));
     setCount('count-news', v.breach.length, `${v.breach.length} breach watch item${v.breach.length === 1 ? '' : 's'}` + (v.stale ? ', news is out of date' : ''));
     fresh.append(L.runText(v) + '. ');
     if (Number.isFinite(v.received)) fresh.append(`Rig sent it ${L.dt(v.received)}. `);
@@ -475,10 +483,11 @@
     // Ages run on the server's clock, so a phone clock that is off does not bend them.
     const read = L.t(relayData && relayData.now);
     const clock = Number.isFinite(read) && Number.isFinite(relayAt) ? read + (now - relayAt) : now;
+    const dead = !relayData || cut.relay;
     add(clear($('y-readouts')),
-      readout('To read', String(v.waiting), v.inbox.length ? `In ${plural(v.inbox.length, 'chat')}` : 'Nothing waiting', v.waiting ? 'r-need' : ''),
-      readout('Connections', String(v.connections), plural(v.names, 'name') + (v.alone ? `, ${v.alone} with none` : '')),
-      readout('Last message', v.last ? L.agoText(clock - v.last.at) : 'None', v.last ? `${v.last.from} to ${v.last.to}` : 'None kept'));
+      readout('To read', String(v.waiting), v.inbox.length ? `In ${plural(v.inbox.length, 'chat')}` : 'Nothing waiting', lamp(v.waiting ? 'r-need' : '', dead)),
+      readout('Connections', String(v.connections), plural(v.names, 'name') + (v.alone ? `, ${v.alone} with none` : ''), lamp('', dead)),
+      readout('Last message', v.last ? L.agoText(clock - v.last.at) : 'None', v.last ? `${v.last.from} to ${v.last.to}` : 'None kept', lamp('', dead)));
     setCount('count-relay', v.waiting, `${plural(v.waiting, 'message')} to read on the relay`);
     $('count-relay').hidden = !v.waiting;
 
@@ -543,6 +552,7 @@
     try {
       const [p, r, n, y] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay')]);
       if ([p, r, n].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
+      Object.assign(cut, { progress: p.status !== 'fulfilled', rig: r.status !== 'fulfilled', news: n.status !== 'fulfilled', relay: y.status !== 'fulfilled' });
       if (p.status === 'fulfilled') { progressRows = Array.isArray(p.value) ? p.value : []; progressAt = Date.now(); showErr('p-err', ''); }
       else showErr('p-err', `Could not reach the board.${Number.isFinite(progressAt) ? ` Showing what was read at ${L.hstr(progressAt)} hrs.` : ''}`);
       if (r.status === 'fulfilled') { rigData = r.value || {}; rigAt = Date.now(); showErr('r-err', ''); }
@@ -593,6 +603,7 @@
   // ---------- sign-in ----------
   function signedOutView(msg) {
     stopPolling();
+    Object.keys(cut).forEach((t) => { delete cut[t]; });
     progressRows = null; rigData = null; newsData = null; relayData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN; relayAt = NaN;
     $('y-find').value = '';
     $('app').hidden = true;

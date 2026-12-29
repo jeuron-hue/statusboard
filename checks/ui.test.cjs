@@ -122,7 +122,7 @@ test('sign in, then the Progress tab', () => page({ signedIn: false, data: sampl
   assert.equal(text(d.getElementById('who')), 'Signed in as Gary');
   assert.ok(calls.rpc.includes('board_progress') && calls.rpc.includes('board_rig'));
   const rows = [...d.querySelectorAll('#p-live .row')];
-  assert.deepEqual(rows.map((r) => r.className), ['row needs_you', 'row blocked', 'row on_track']);
+  assert.deepEqual(rows.map((r) => r.className), ['row needs_you', 'row blocked old', 'row on_track']);
   // names are text, never markup
   assert.equal(d.querySelectorAll('#p-live img').length, 0);
   assert.match(text(rows[0]), /Job hunt <img src=x onerror=alert\(1\)>/);
@@ -896,6 +896,47 @@ test('Relay tab: a fault in the relay read stays on its own tab', async () => {
       assert.equal(d.getElementById('count-relay').hidden, true);
     });
   }
+});
+
+test('no fresh reading looks switched off on every tab, and what needs Gary stays lit', () => {
+  const now = Date.now(), data = sampleData(now);
+  data.rig.writer = { pushed_at: new Date(now - 60e3).toISOString(), free_d_gb: 200, free_e_gb: 200 };
+  data.news = sampleNews(sgtDay(now));
+  data.relay = sampleRelay(now);
+  return page({ signedIn: true, data }, async ({ d, w }) => {
+    const looks = (id) => [...d.querySelectorAll(`#${id} .readout`)].map((r) => r.className);
+    const boxes = ['p-readouts', 'r-readouts', 'r-disks', 'n-readouts', 'y-readouts'];
+    boxes.forEach((id) => assert.ok(!looks(id).join(' ').includes('r-off'), id));
+    assert.equal(d.getElementById('r-baton').className, '');
+    // the board can't be reached: counters and dials go dark, needs and trouble stay lit
+    const real = w.supabase.createClient().rpc;
+    w.supabase.createClient().rpc = async () => ({ data: null, error: { message: 'network' } });
+    d.querySelector('#p-fresh button').click();
+    await settle();
+    assert.deepEqual(looks('p-readouts'), ['readout r-need', 'readout r-block', 'readout r-off']);
+    assert.deepEqual(looks('r-readouts'), ['readout r-off', 'readout r-off', 'readout r-need']);
+    assert.deepEqual(looks('r-disks'), ['readout r-off', 'readout r-off']);
+    assert.equal(d.querySelectorAll('#r-disks .dial.off').length, 2);
+    assert.deepEqual(looks('n-readouts'), ['readout r-off', 'readout r-off', 'readout r-need']);
+    assert.deepEqual(looks('y-readouts'), ['readout r-need', 'readout r-off', 'readout r-off']);
+    assert.equal(d.getElementById('r-baton').className, 'off');
+    assert.match(text(d.getElementById('p-err')), /Could not reach the board\. Showing what was read at/);
+    // and they light up again with the next good read
+    w.supabase.createClient().rpc = real;
+    d.querySelector('#p-fresh button').click();
+    await settle();
+    boxes.forEach((id) => assert.ok(!looks(id).join(' ').includes('r-off'), id));
+    assert.equal(d.getElementById('r-baton').className, '');
+  });
+});
+
+test('news from before today switches its screens off', () => {
+  const data = sampleData(Date.now());
+  data.news = sampleNews(sgtDay(Date.now() - 24 * H));
+  return page({ signedIn: true, data }, async ({ d }) => {
+    assert.equal(d.getElementById('n-sites').classList.contains('off'), true);
+    assert.equal(d.querySelector('#n-readouts .readout').className, 'readout r-off');
+  });
 });
 
 test('banner links to the Daily Journaling project', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
