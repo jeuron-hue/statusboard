@@ -7,8 +7,8 @@ jobs that need one are still booked with rigboard.py.
 
 Say what is happening, each time the baton passes:
 
-  py E:\\rig-board\\rig_line.py set --project worldsim --session rig-tidy --state running --step pytest
-  py E:\\rig-board\\rig_line.py set --project worldsim --session rig-tidy --state waiting_chat --waits-for "Chat 39: read the test result"
+  py E:\\rig-board\\code\\rig_line.py set --project worldsim --session rig-tidy --state running --step pytest
+  py E:\\rig-board\\code\\rig_line.py set --project worldsim --session rig-tidy --state waiting_chat --waits-for "Chat 39: read the test result"
 
   state is one of
     queued        not started; add --start-by 1430 if you know it
@@ -22,16 +22,16 @@ Say what is happening, each time the baton passes:
 Run a long command and keep the line alive while it runs (the time is rewritten every 5 minutes, so
 the board can tell a dead one). Everything after -- is the command:
 
-  py E:\\rig-board\\rig_line.py run --project worldsim --session rig-tidy --step pytest -- py -m pytest
-  py E:\\rig-board\\rig_line.py run --project worldsim --session rig-tidy --state waiting_job --waits-for worldsim/pytest -- py D:\\LocalLLM\\jobs\\rigboard.py run ...
+  py E:\\rig-board\\code\\rig_line.py run --project worldsim --session rig-tidy --step pytest -- py -m pytest
+  py E:\\rig-board\\code\\rig_line.py run --project worldsim --session rig-tidy --state waiting_job --waits-for worldsim/pytest -- py D:\\LocalLLM\\jobs\\rigboard.py run ...
 
   It ends with the command's own exit code, and the line goes back to running with the result
   under it. Use --then finished to end the line there instead.
 
 Look, or take a line off:
 
-  py E:\\rig-board\\rig_line.py show
-  py E:\\rig-board\\rig_line.py clear --project worldsim --session rig-tidy
+  py E:\\rig-board\\code\\rig_line.py show
+  py E:\\rig-board\\code\\rig_line.py clear --project worldsim --session rig-tidy
 
 Good to know:
 - --project is worldsim or localllm. The worker reads "World Sim rig" or "claude-rig window"
