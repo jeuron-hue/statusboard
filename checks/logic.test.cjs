@@ -712,3 +712,7 @@ test('project plates: solid, readable by day and dark and on the Baton screen, a
   assert.deepEqual([plateLook('k0', 'day').bg, plateLook('k1', 'day').bg], ['#1F4C5C', '#5A4318']);
   assert.equal(plateLook('blank', 'day').style, 'dashed');
 });
+
+test('Apps tab: tiles in a row are the fewest rows, then the widest tiles', () => {
+  assert.deepEqual([1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(L.across), [4, 4, 5, 6, 4, 4, 5, 5, 6, 6, 5]);
+});

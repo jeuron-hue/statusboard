@@ -56,7 +56,7 @@
   // ---------- Apps tab ----------
   // One tile for each of Gary's apps, lists and pages. The addresses come from the board, not from
   // this file. The button's link covers the whole tile, so a press anywhere opens the app.
-  // Each section says how many tiles it has (n1 to n4), and the style sheet sets short ones side by side.
+  // Each section says how many tiles go across on a wide screen (x4, x5 or x6), for the style sheet.
   function appTile(a) {
     const tile = el('article', 'app' + (a.lamp === 'off' ? ' off' : ''));
     const name = el('h3', 'name', a.name);
@@ -86,7 +86,7 @@
     v.sections.forEach((s) => {
       const set = el('div', 'set');
       s.apps.forEach((a) => add(set, appTile(a)));
-      add(box, add(el('div', 'grp n' + Math.min(4, s.apps.length)), el('h2', null, s.name), set));
+      add(box, add(el('div', 'grp x' + L.across(s.apps.length)), el('h2', null, s.name), set));
     });
     if (focused && $(focused)) $(focused).focus();
   }

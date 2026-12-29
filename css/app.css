@@ -92,13 +92,13 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
    them the status in a black window as wide as the plate. A line with no fresh reading is a dark
    window. No address, no button: an empty slot says why. The button's link covers the plate, so a
    press anywhere opens the app, and the button itself can be small.
-   Sections share rows: .grp is one section and takes as many columns as it has tiles (n1 to n4), so
-   two short ones sit side by side. They keep their order, also when that leaves a gap at the end of
-   a row. The line after a section's name runs as far as its tiles do. Columns: 1 on a phone, 2 from
-   600 px, 3 from 900, 4 from 1200 */
-#a-list,.set{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-#a-list{margin-top:8px;row-gap:12px}
-.grp{display:grid;grid-template-rows:auto 1fr;gap:5px}
+   .grp is one section, on a row or rows of its own. Columns: 1 on a phone, 2 from 600 px, 3 from
+   900, and from 1260 the 4, 5 or 6 that L.across picks (x4, x5, x6). There a tile is narrow, so its
+   lamp goes under its name, beside a taller button */
+.set{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#a-list{margin-top:8px}
+.grp + .grp{margin-top:12px}
+.grp{display:grid;gap:5px}
 .grp h2{display:flex;align-items:center;gap:10px;font:700 18px/22px var(--font-plate)}
 .grp h2::after{content:"";flex:1;height:2px;background:var(--wall-muted);opacity:.45}
 .app{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr;gap:4px 8px;padding:4px 5px 5px;background:var(--paper-raised);color:var(--ink);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px}
@@ -115,6 +115,7 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
 a.push::after{content:"";position:absolute;inset:0}
 .app:active a.push{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
 a.push:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
+.push:has(small){min-height:42px;gap:1px}
 .push.none{max-width:76px;border:2px dashed var(--line-strong);background:transparent;color:var(--ink-muted);font-size:13px;line-height:14px;padding:0 4px}
 
 /* readouts */
@@ -379,22 +380,25 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
   .count{padding:0 5px}
 }
 /* the Apps tab's columns: see .grp */
-@media(min-width:600px){
-  #a-list,.n2 .set,.n3 .set,.n4 .set{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .n2,.n3,.n4{grid-column:span 2}
-}
-@media(min-width:900px){
-  #a-list,.n3 .set,.n4 .set{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .n3,.n4{grid-column:span 3}
-  #a-list,.set{column-gap:12px}
-}
-@media(min-width:1200px){
-  #a-list,.n4 .set{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .n4{grid-column:span 4}
+@media(min-width:600px){.set{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:900px){.set{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}
+@media(min-width:1260px){
+  .x4 .set{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .x5 .set{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .x6 .set{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .grp + .grp{margin-top:16px}
+  .app{column-gap:6px}
+  .app .top{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding-left:4px}
+  .app h3{line-height:20px}
+  .app .push{align-self:start;min-height:44px;min-width:56px;padding:0 6px}
   /* when it was read, and Refresh, use the empty end of the tabs' row, and stay there with the tabs */
   #panel-apps{display:flow-root;margin-top:0}
   #a-fresh{position:sticky;top:25px;z-index:6;display:flex;align-items:center;justify-content:flex-end;width:480px;height:36px;margin:-61px 0 25px auto}
 }
+/* a window wider than the page's own 1320 px: the tiles take the room at both sides too */
+@media(min-width:1500px){#a-list{margin-inline:-60px}}
+@media(min-width:1700px){#a-list{margin-inline:-150px}}
+@media(min-width:1880px){#a-list{margin-inline:-240px}}
 /* wide screens (desktop, tablet across): use the width. Cards sit in 2 columns, 3 on very wide
    screens; each card in a row grows to the tallest, with its button at the bottom. Phones keep
    the single column above. */

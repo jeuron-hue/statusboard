@@ -2,12 +2,13 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
-## v0.15.0, 29/12/26 1856 hrs, Apps tab
-- The Apps tab takes less scrolling. On a wide screen four tiles sit in a row, and short sections share a row, each under its own name, with a line that runs as far as its tiles do. A tablet gets two or three in a row, a phone one.
-- A tile's name, lamp and Open button are on one line, and its words have the full width below. The button is smaller, but a press anywhere on the tile still opens the app.
-- On a wide screen the time of the last check and Refresh are at the end of the tabs' row and stay in view.
-- The tiles, their words, their order, the lamps and the other tabs are the same as before.
-- Test that each section is laid out by its number of tiles.
+## v0.15.0, 29/12/26 1922 hrs, Apps tab
+- The Apps tab takes less scrolling. On a computer the lists and pages sit in one row and the apps in two rows below them. A tablet gets two or three tiles in a row, a phone one.
+- On a large window the tiles use the room at both sides of the page, so six in a row stay easy to read.
+- A tile's name, lamp and Open button are on top, and its words have the full width below. The button is smaller, but a press anywhere on the tile still opens the app.
+- On a computer the time of the last check and Refresh are at the end of the tabs' row and stay in view.
+- What the tiles say, the lamps and the other tabs are the same as before.
+- Tests for how many tiles go in a row.
 
 ## v0.14.2, 29/12/26 1838 hrs, Apps tab
 - A tile with no test waiting reads "Ready". It read "Tested", which claimed a test that nobody had told the board of.

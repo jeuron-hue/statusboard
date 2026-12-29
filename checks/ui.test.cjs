@@ -1037,14 +1037,14 @@ test('Apps tab: first, open on start, a tile for each app with its status and a 
   });
 });
 
-test('Apps tab: a section is as wide as its number of tiles, up to 4, and all stay in the list\'s order', () => {
+test('Apps tab: each section has rows of its own, six lists in one and nine apps in two, in the list\'s order', () => {
   const data = sampleData(Date.now());
   const some = (section, n) => Array.from({ length: n }, (_, i) => ({ id: `${section}-${i}`, name: `${section} ${i}`, section, link: 'https://example.test/', line: 'Opens a test page.' }));
-  data.apps = { live: {}, apps: [...some('one', 1), ...some('three', 3), ...some('six', 6), ...some('two', 2)] };
+  data.apps = { live: {}, apps: [...some('lists', 6), ...some('apps', 9), ...some('one', 1)] };
   return page({ signedIn: true, data }, async ({ d }) => {
     const groups = [...d.getElementById('a-list').children];
     assert.deepEqual(groups.map((g) => [g.className, text(g.querySelector('h2')), g.querySelectorAll('.set > .app').length]),
-      [['grp n1', 'one', 1], ['grp n3', 'three', 3], ['grp n4', 'six', 6], ['grp n2', 'two', 2]]);
+      [['grp x6', 'lists', 6], ['grp x5', 'apps', 9], ['grp x4', 'one', 1]]);
     assert.deepEqual(tiles(d).map((t) => text(t.querySelector('h3'))), data.apps.apps.map((a) => a.name));
   });
 });
