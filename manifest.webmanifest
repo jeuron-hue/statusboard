@@ -1,7 +1,7 @@
 {
   "name": "Status board",
   "short_name": "Status",
-  "description": "Gary's project progress and the shared rig bookings, read from his own board.",
+  "description": "Gary's apps and lists with their status, project progress and the shared rig bookings, read from his own board.",
   "id": "/statusboard/",
   "start_url": "./",
   "scope": "./",

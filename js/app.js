@@ -1,10 +1,10 @@
-// statusboard app: sign-in, reading the board, drawing the four tabs.
+// statusboard app: sign-in, reading the board, drawing the five tabs.
 // Reads only through the board_* functions in Supabase (schema board, travelboard project).
 // The key below is the project's publishable key: it identifies the project and grants
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.12.0';
+  const APP_VERSION = '0.13.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -42,6 +42,7 @@
   function showErr(id, msg) { const e = $(id); e.textContent = msg || ''; e.hidden = !msg; }
 
   // ---------- state ----------
+  let appsData = null, appsAt = NaN;
   let progressRows = null, progressAt = NaN;
   let rigData = null, rigAt = NaN;
   let newsData = null, newsAt = NaN;
@@ -51,6 +52,41 @@
   // off: its counters go dark, but one that needs Gary or shows trouble stays lit.
   const cut = {};
   const lamp = (cls, dead) => cls || (dead ? 'r-off' : '');
+
+  // ---------- Apps tab ----------
+  // One tile for each of Gary's apps, lists and pages. The addresses come from the board, not from
+  // this file. The button's link covers the whole tile, so a press anywhere opens the app.
+  function appTile(a) {
+    const tile = el('article', 'app' + (a.lamp === 'off' ? ' off' : ''));
+    const name = el('h3', 'name', a.name);
+    name.id = 'app-' + a.id;
+    const win = el('div', 'win');
+    a.lines.forEach((l) => add(win, add(el('div', l.off ? 'ln off' : 'ln'), el('p', null, l.text), l.meta && el('small', null, l.meta))));
+    let push;
+    if (a.link) {
+      push = el('a', 'push', 'Open');
+      push.id = 'open-' + a.id;
+      push.href = a.link; push.target = '_blank'; push.rel = 'noopener noreferrer';
+      push.setAttribute('aria-labelledby', `${push.id} ${name.id}`);
+    } else push = el('span', 'push none', a.noLink);
+    return add(tile, add(el('div', 'top'), name, el('span', 'chip t-' + a.lamp, a.word)), win, push);
+  }
+  function drawApps() {
+    const v = L.appsView(appsData, progressRows, newsData, cut, Date.now());
+    const fresh = clear($('a-fresh'));
+    if (Number.isFinite(appsAt)) fresh.append(`Checked ${L.hstr(appsAt)} hrs.${v.dark ? ` ${v.dark} of ${v.total} with no fresh status.` : ''}`);
+    add(fresh, refreshButton());
+    const box = $('a-list');
+    const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
+    clear(box);
+    if (!v.total) add(box, el('p', 'empty', appsData ? 'No apps on the board yet.' : cut.apps ? '' : 'Loading.'));
+    v.sections.forEach((s) => {
+      const list = el('div', 'list');
+      s.apps.forEach((a) => add(list, appTile(a)));
+      add(box, el('h2', 'y-h', s.name), list);
+    });
+    if (focused && $(focused)) $(focused).focus();
+  }
 
   // ---------- Progress tab ----------
   function drawProgress() {
@@ -550,18 +586,21 @@
     busy = true;
     stamp();
     try {
-      const [p, r, n, y] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay')]);
+      const [p, r, n, y, a] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay'), rpc('board_apps')]);
       if ([p, r, n].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
-      Object.assign(cut, { progress: p.status !== 'fulfilled', rig: r.status !== 'fulfilled', news: n.status !== 'fulfilled', relay: y.status !== 'fulfilled' });
+      Object.assign(cut, { progress: p.status !== 'fulfilled', rig: r.status !== 'fulfilled', news: n.status !== 'fulfilled', relay: y.status !== 'fulfilled', apps: a.status !== 'fulfilled' });
       if (p.status === 'fulfilled') { progressRows = Array.isArray(p.value) ? p.value : []; progressAt = Date.now(); showErr('p-err', ''); }
       else showErr('p-err', `Could not reach the board.${Number.isFinite(progressAt) ? ` Showing what was read at ${L.hstr(progressAt)} hrs.` : ''}`);
       if (r.status === 'fulfilled') { rigData = r.value || {}; rigAt = Date.now(); showErr('r-err', ''); }
       else showErr('r-err', `Could not reach the board.${Number.isFinite(rigAt) ? ` Showing what was read at ${L.hstr(rigAt)} hrs.` : ''}`);
       if (n.status === 'fulfilled') { newsData = n.value || {}; newsAt = Date.now(); showErr('n-err', ''); }
       else showErr('n-err', `Could not reach the board.${Number.isFinite(newsAt) ? ` Showing what was read at ${L.hstr(newsAt)} hrs.` : ''}`);
+      if (a.status === 'fulfilled') { appsData = a.value || {}; appsAt = Date.now(); showErr('a-err', ''); }
+      else showErr('a-err', `Could not read the list of apps.${Number.isFinite(appsAt) ? ` Showing what was read at ${L.hstr(appsAt)} hrs.` : ''}`);
       // The relay's tables belong to another app: a fault there shows on its own tab and never signs anyone out.
       if (y.status === 'fulfilled') { relayData = y.value || {}; relayAt = Date.now(); showErr('y-err', ''); }
       else showErr('y-err', `Could not read the relay.${Number.isFinite(relayAt) ? ` Showing what was read at ${L.hstr(relayAt)} hrs.` : ''}`);
+      drawApps();
       drawProgress();
       drawRig();
       drawNews();
@@ -577,7 +616,9 @@
   function stopPolling() { if (timer) clearInterval(timer); timer = null; }
 
   // ---------- tabs ----------
-  const TABS = ['progress', 'rig', 'news', 'relay'];
+  // The app opens on Apps, since its icon is the way in to all the others (Gary, 29/12/26). The tab
+  // in use is kept for this window only, so a reload stays on it and a fresh start does not.
+  const TABS = ['apps', 'progress', 'rig', 'news', 'relay'];
   function pick(name, focus) {
     TABS.forEach((t) => {
       const on = t === name;
@@ -587,7 +628,7 @@
       $('panel-' + t).hidden = !on;
       if (on && focus) tab.focus();
     });
-    try { localStorage.setItem('sb-tab', name); } catch (e) { /* private mode */ }
+    try { sessionStorage.setItem('sb-tab', name); } catch (e) { /* private mode */ }
   }
   TABS.forEach((t, i) => {
     const tab = $('tab-' + t);
@@ -604,12 +645,12 @@
   function signedOutView(msg) {
     stopPolling();
     Object.keys(cut).forEach((t) => { delete cut[t]; });
-    progressRows = null; rigData = null; newsData = null; relayData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN; relayAt = NaN;
+    appsData = null; appsAt = NaN; progressRows = null; rigData = null; newsData = null; relayData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN; relayAt = NaN;
     $('y-find').value = '';
     $('app').hidden = true;
     $('signout').hidden = true;
     $('signin').hidden = false;
-    $('who').textContent = "Gary's projects, the shared rig, the rig news and the relay";
+    $('who').textContent = "Gary's apps, projects, the shared rig, the rig news and the relay";
     showErr('signin-err', msg || '');
   }
   async function refused() {
@@ -627,9 +668,10 @@
     $('app').hidden = false;
     $('signout').hidden = false;
     $('who').textContent = me && me.name ? `Signed in as ${me.name}` : 'Signed in';
-    let tab = 'progress';
-    try { const s = localStorage.getItem('sb-tab'); if (TABS.includes(s)) tab = s; } catch (e) { /* private mode */ }
+    let tab = 'apps';
+    try { const s = sessionStorage.getItem('sb-tab'); if (TABS.includes(s)) tab = s; } catch (e) { /* private mode */ }
     pick(tab);
+    drawApps();
     drawProgress();
     drawRig();
     drawNews();

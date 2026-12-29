@@ -40,6 +40,11 @@
 // ways. Unread belongs to the receiver, since that is the chat Gary tells to "check relay". The
 // relay clears old messages, so no message found means none kept, never "not used". A message
 // that waits between two names with no connection any more still shows.
+// Apps rules (29/12/26): one tile for each app, list and page of Gary's, from board.apps. Its words
+// are the line its own project wrote, then a sentence made here from the app's own figures, the
+// morning's news or its Progress card. Each line says when it is from. A line is dark, never calm,
+// when its read failed or it is old: a written one after 30 days, a card by the Progress rule, news
+// from before today. The tile's lamp is the most pressing of its lit lines; with none lit it is out.
 (function (root) {
   'use strict';
   const HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR;
@@ -575,6 +580,93 @@
     return groups.map((g) => ({ ...g, members: g.members.filter((m) => words.every((w) => m.name.toLowerCase().includes(w))) })).filter((g) => g.members.length);
   }
 
+  // ---------- Apps ----------
+  const LINE_OLD = 30 * DAY; // written lines change at a release or a passed test, so they age slowly
+  // Lamps, the most pressing first.
+  const LAMPS = ['fail', 'watch', 'wait', 'ok', 'idle'];
+  const CARD_LAMP = { needs_you: 'watch', blocked: 'fail', on_track: 'ok', idle: 'idle' };
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+  const listed = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+  const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
+  // One sentence or two for each app that keeps figures of its own.
+  const LIVE = {
+    shop(d) {
+      const left = num(d.left), basket = num(d.basket), shared = num(d.shared);
+      const names = (Array.isArray(d.newest) ? d.newest : []).map((x) => str(x, 40)).filter(Boolean).slice(0, 3);
+      const on = shared ? `, ${shared === left ? (left === 1 ? 'on the Shared list' : 'all on the Shared list') : `${shared} on the Shared list`}` : '';
+      const text = left ? `${count(left, 'thing')} left to buy${on}.${names.length ? ` Newest: ${listed(names)}.` : ''}` : 'Nothing left to buy.';
+      return { text: text + (basket ? ` ${basket} in the basket.` : ''), at: t(d.changed), when: 'Last change', lamp: left ? 'wait' : 'idle', word: left ? `${left} to buy` : 'Nothing to buy' };
+    },
+    aichat(d) {
+      const week = num(d.week), last = t(d.last);
+      return { text: week ? `${count(week, 'reply', 'replies')} from ${count(num(d.models), 'AI')} in the last 7 days.` : 'No replies in the last 7 days.', at: last, when: 'Last reply', lamp: week ? 'ok' : 'idle', word: week ? 'In use' : 'Quiet' };
+    },
+    travel(d) {
+      const all = num(d.entries), week = num(d.week), day = /^\d{4}-\d{2}-\d{2}$/.test(d.newest) ? t(d.newest) : NaN;
+      return { text: `${week ? `${count(week, 'new entry', 'new entries')} in the last 7 days` : 'No new entries in the last 7 days'}, ${all} in all.`, at: day, when: 'Newest is from', dateOnly: true, lamp: week ? 'ok' : 'idle', word: week ? 'In use' : 'Quiet' };
+    },
+  };
+  const NOT_READ = { text: 'Could not be read just now.', meta: '', off: true };
+  function writtenLine(a, now, cut) {
+    const text = str(a.line, 200), at = t(a.at);
+    if (!text) return null;
+    const old = !(now - at <= LINE_OLD);
+    const meta = [str(a.version, 20), str(a.by, 40), Number.isFinite(at) ? dt(at) : ''].filter(Boolean).join(', ');
+    return { text, meta: meta + (old ? '. May be out of date' : ''), old, off: old || cut, lamp: a.to_test === true ? 'wait' : 'ok', word: a.to_test === true ? 'To test' : 'Tested' };
+  }
+  function liveLine(kind, d, cut) {
+    if (!d || typeof d !== 'object' || d.failed) return NOT_READ;
+    const l = LIVE[kind](d);
+    return { text: l.text, meta: Number.isFinite(l.at) ? `${l.when} ${l.dateOnly ? dstr(l.at) : dt(l.at)}` : '', off: cut, lamp: l.lamp, word: l.word };
+  }
+  function newsLine(res, now, cut) {
+    if (!res) return NOT_READ;
+    const v = newsView(res, now);
+    if (!v.has) return { text: 'No news on the board yet.', meta: '', off: true };
+    const b = v.breach.length;
+    return {
+      text: `${count(v.headlines, 'headline')} from ${count(v.read, 'site')}. ${b ? `Breach watch has ${count(b, 'item')}.` : 'Nothing on breach watch.'}`,
+      meta: `Rig news of ${Number.isFinite(v.runMs) ? dstr(v.runMs) : 'an unknown day'}` + (v.stale ? '. Out of date' : ''),
+      old: v.stale, off: v.stale || cut, lamp: b ? 'watch' : 'ok', word: b ? 'Breach watch' : 'In today',
+    };
+  }
+  function cardLine(id, rows, now, cut) {
+    if (!Array.isArray(rows)) return NOT_READ;
+    const raw = rows.find((r) => r && r.id === id);
+    if (!raw) return { text: 'No Progress card for this yet.', meta: '', off: true };
+    const r = cleanArea(raw), old = isStale(r, now);
+    return {
+      text: r.next || 'Nothing noted.', meta: Number.isFinite(r.updated) ? `Progress card, ${dt(r.updated)}` + (old ? '. May be out of date' : '') : 'Progress card',
+      old, off: old || cut, lamp: CARD_LAMP[r.state], word: STATE[r.state][0],
+    };
+  }
+  // res is board_apps' answer, progress and news the other tabs' own reads, cut the tabs whose last
+  // read failed. Gives the sections in order, each with its tiles.
+  function appsView(res, progress, news, cut, now) {
+    const live = (res && res.live) || {};
+    const sections = [], byName = {};
+    let dark = 0, total = 0;
+    (res && Array.isArray(res.apps) ? res.apps : []).forEach((a) => {
+      if (!a || !a.id) return;
+      const lines = [writtenLine(a, now, !!cut.apps)];
+      if (a.live === 'news') lines.push(newsLine(news, now, !!cut.news));
+      else if (Object.prototype.hasOwnProperty.call(LIVE, a.live)) lines.push(liveLine(a.live, live[a.live], !!cut.apps));
+      if (a.card) lines.push(cardLine(a.card, progress, now, !!cut.progress));
+      const shown = lines.filter(Boolean);
+      if (!shown.length) shown.push({ text: 'No status written yet.', meta: '', off: true });
+      const best = shown.filter((l) => !l.off).sort((x, y) => LAMPS.indexOf(x.lamp) - LAMPS.indexOf(y.lamp))[0];
+      const name = str(a.section, 40) || 'Other';
+      if (!byName[name]) sections.push(byName[name] = { name, apps: [] });
+      byName[name].apps.push({
+        id: str(a.id, 40), name: str(a.name, 40) || str(a.id, 40), link: safeLink(a.link), noLink: str(a.no_link, 20) || 'No link yet',
+        lines: shown, lamp: best ? best.lamp : 'off', word: best ? best.word : shown.some((l) => l.old) ? 'Out of date' : 'No reading',
+      });
+      total++;
+      if (!best) dark++;
+    });
+    return { sections, total, dark };
+  }
+
   // A bare name signs in as that person's aichat login, as aichat does: gary -> garyaichat@travelboard.local.
   function loginEmail(name) {
     let e = String(name || '').trim().toLowerCase();
@@ -592,6 +684,7 @@
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
     sideOf, relayView, relayFind,
+    LINE_OLD, appsView,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

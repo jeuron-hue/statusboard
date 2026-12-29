@@ -24,7 +24,7 @@
     <div>
       <span class="code" id="stamp">SB · statusboard</span>
       <h1>Status board</h1>
-      <p class="sub" id="who">Gary's projects, the shared rig, the rig news and the relay</p>
+      <p class="sub" id="who">Gary's apps, projects, the shared rig, the rig news and the relay</p>
       <p class="links"><a id="journal" href="https://claude.ai/project/019ec409-5a04-7023-8a1c-0137cf9d699b" target="_blank" rel="noopener noreferrer">Daily Journaling</a></p>
     </div>
     <button type="button" id="signout" hidden>Sign out</button>
@@ -44,13 +44,20 @@
 
   <div id="app" hidden>
     <nav class="tabs" role="tablist" aria-label="Board">
-      <button type="button" role="tab" id="tab-progress" aria-controls="panel-progress" aria-selected="true">Progress <span class="count zero" id="count-progress">0</span></button>
+      <button type="button" role="tab" id="tab-apps" aria-controls="panel-apps" aria-selected="true">Apps</button>
+      <button type="button" role="tab" id="tab-progress" aria-controls="panel-progress" aria-selected="false" tabindex="-1">Progress <span class="count zero" id="count-progress">0</span></button>
       <button type="button" role="tab" id="tab-rig" aria-controls="panel-rig" aria-selected="false" tabindex="-1">Rig <span class="count zero" id="count-rig">0</span></button>
       <button type="button" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="false" tabindex="-1">News <span class="count zero" id="count-news">0</span></button>
       <button type="button" role="tab" id="tab-relay" aria-controls="panel-relay" aria-selected="false" tabindex="-1">Relay <span class="count" id="count-relay" hidden></span></button>
     </nav>
 
-    <section role="tabpanel" id="panel-progress" aria-labelledby="tab-progress">
+    <section role="tabpanel" id="panel-apps" aria-labelledby="tab-apps">
+      <p class="fresh" id="a-fresh"></p>
+      <p class="err" id="a-err" role="alert" hidden></p>
+      <div id="a-list"></div>
+    </section>
+
+    <section role="tabpanel" id="panel-progress" aria-labelledby="tab-progress" hidden>
       <div class="readouts" id="p-readouts"></div>
       <p class="fresh" id="p-fresh"></p>
       <p class="err" id="p-err" role="alert" hidden></p>
@@ -89,7 +96,7 @@
     </section>
   </div>
 
-  <footer><span id="version">v0.12.0</span> · dates dd/mm/yy, times Singapore</footer>
+  <footer><span id="version">v0.13.0</span> · dates dd/mm/yy, times Singapore</footer>
 </main>
 <template id="dial"><svg viewBox="0 0 200 92"><path d="M98 112L99.2 18L100 14L100.8 18L102 112Z"/></svg></template>
 <div class="update" id="update" hidden><span>A new version is ready.</span><button type="button" id="reload">Reload</button></div>

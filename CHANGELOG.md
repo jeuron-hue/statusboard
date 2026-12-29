@@ -2,6 +2,15 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.13.0, 29/12/26 0925 hrs, Apps tab
+- New Apps tab, first in the row: a tile for each of your apps, lists and pages, with one or two sentences on how it stands and an Open button. A press anywhere on the tile opens the app.
+- Market list shows how many things are left to buy, the newest three and what is in the basket. AI chat, Travelboard and Daily news also read their own figures. Job hunt, RP course, Chemistry notes, weather, Local LLM and World Sim show the next line of their Progress card.
+- Apps that keep everything on the phone show the test that waits for you, written by the app's own project, with who wrote it, for which version and when. An app with nothing to open yet has an empty slot in place of the button.
+- A status that could not be read, or is old, is a dark window. One app's fault never darkens another.
+- The app now opens on Apps. A reload stays on the tab you were on.
+- Database: migration 0012 (the list of apps, board.app_line to write a line, board.app_lines to check them, and the page's read). It has to be applied before this version shows any tiles.
+- Tests for the tiles, their words, what goes dark and which tab opens.
+
 ## v0.12.0, 29/12/26 0906 hrs, control room look
 - New look on every tab and the sign-in screen: a 1980s control room with painted steel panels, name plates, push-button tabs that light up when pressed, counter windows and lamps. It follows the phone's light or dark setting as before. What each tab shows, and its words, are the same.
 - Lamp colours mean the same everywhere: green works, ivory waits, amber wants your eye, red is trouble, an unlit lamp is over or idle.
