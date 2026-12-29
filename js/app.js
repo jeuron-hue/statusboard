@@ -1,16 +1,18 @@
 // statusboard app: sign-in, reading the board, drawing the five tabs.
 // Reads only through the board_* functions in Supabase (schema board, travelboard project). It
-// writes one thing, through board_apps_arrange: the order Gary gives the tiles of the Apps tab.
+// writes two things: the order Gary gives the tiles of the Apps tab, through board_apps_arrange, and
+// the notices he drops on the Progress tab, through board_drop and board_drop_back.
 // The key below is the project's publishable key: it identifies the project and grants
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.17.1';
+  const APP_VERSION = '0.18.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
   const CLOCK_MS = 5e3;
   const SAVE_MS = 20e3; // no answer to a save by then counts as not saved
+  const UNDO_MS = 20e3; // how long the Undo bar stays after a drop
   const L = window.SBLogic;
   const $ = (id) => document.getElementById(id);
 
@@ -441,9 +443,92 @@
   });
 
   // ---------- Progress tab ----------
+  // Drop moves a card's notice to the Dropped section at once, and the Undo bar takes it back. Put back
+  // in that section does the same later on. The board keeps the drop for whoever writes the card. Only
+  // the board's own answer moves a card, so a press that was not kept leaves it where it was.
+  //   press   what is being saved, or null: { key, name }. One at a time, so no answer can overtake another.
+  //   trouble the press that failed: { key, text }, shown on that card until the next press
+  //   pressed counts the answers, so a read that set out before one can't bring the old cards back
+  let press = null, trouble = null, pressed = 0, undo = null, undoTimer = null;
+  const dropKey = (r) => 'drop-' + r.id, backKey = (x) => 'back-' + x.id;
+  function hideUndo() { clearTimeout(undoTimer); undo = null; $('p-bar').hidden = true; document.body.classList.remove('undoing'); }
+  function showUndo(x) {
+    hideUndo();
+    undo = x;
+    $('p-said').textContent = `Dropped: ${x.area.name}`;
+    $('p-bar').hidden = false;
+    document.body.classList.add('undoing');
+    undoTimer = setTimeout(hideUndo, UNDO_MS);
+  }
+  // Sends one press and gives the new view, or null when it was not kept.
+  async function send(key, name, fn, args, kept, lost) {
+    if (press) return null;
+    press = { key }; trouble = null;
+    drawProgress();
+    let v = null, late, text = 'The board did not answer. Try again.';
+    const mine = press;
+    try {
+      const res = await Promise.race([rpc(fn, args), new Promise((_, no) => { late = setTimeout(() => no(new Error('no answer')), SAVE_MS); })]);
+      if (press !== mine) return null; // signed out meanwhile
+      if (!res || !Array.isArray(res.cards)) throw new Error('no cards');
+      pressed++;
+      progressRows = res.cards; progressAt = Date.now(); cut.progress = false;
+      showErr('p-err', '');
+      const got = L.progressView(progressRows, Date.now());
+      if (res.ok && kept(got)) v = got; else text = lost;
+    } catch (e) {
+      if (press !== mine) return null;
+      if (notAllowed(e)) { await refused(); return null; }
+    } finally { clearTimeout(late); }
+    press = null;
+    if (!v) trouble = { key, text };
+    drawProgress();
+    drawApps();
+    if (!v && $(key)) $(key).focus({ preventScroll: true });
+    return v;
+  }
+  async function dropIt(r) {
+    const mine = (v) => v.dropped.find((x) => x.here && !x.back && x.area.id === r.id);
+    const v = await send(dropKey(r), r.name, 'board_drop', { p_card: r.id, p_next: r.raw }, mine, 'Not dropped: this card has just changed. Read it again first.');
+    if (!v) return;
+    showUndo(mine(v));
+    $('p-say').textContent = `${r.name} dropped. It is in the Dropped section.`;
+    $('p-undo').focus({ preventScroll: true });
+  }
+  async function putBack(x, key) {
+    const v = await send(key, x.area.name, 'board_drop_back', { p_id: x.id }, (got) => !got.dropped.some((y) => y.id === x.id), 'Not put back. Try again.');
+    if (!v) return;
+    if (undo && undo.id === x.id) hideUndo();
+    const card = $(dropKey(x.area));
+    $('p-say').textContent = `${x.area.name} put back.`;
+    if (card) { card.focus({ preventScroll: true }); card.closest('.row').scrollIntoView({ block: 'nearest' }); } else $('p-dropped-h').focus({ preventScroll: true });
+  }
+  $('p-undo').addEventListener('click', () => { if (undo && !press) { clearTimeout(undoTimer); putBack(undo, 'p-undo'); } });
+  // A small push-button for one of the two presses.
+  function pressButton(key, word, busyWord, label, go) {
+    const b = el('button', null, press && press.key === key ? busyWord : word);
+    b.type = 'button'; b.id = key; b.disabled = !!press;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', go);
+    return b;
+  }
+  function pressTrouble(key) {
+    if (!trouble || trouble.key !== key) return null;
+    const p = el('p', 'err', trouble.text);
+    p.setAttribute('role', 'alert');
+    return p;
+  }
+  function openButton(r) {
+    if (!r.link) return null;
+    const a = el('a', 'btn', !L.droppedAs(r) && (r.state === 'needs_you' || r.state === 'blocked') ? 'Open channel to act' : 'Open channel');
+    a.href = r.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.id = 'go-' + r.id;
+    return a;
+  }
+
   function drawProgress() {
     const now = Date.now();
     const v = L.progressView(progressRows || [], now);
+    const focused = document.activeElement && $('panel-progress').contains(document.activeElement) ? document.activeElement.id : '';
     const dead = !progressRows || cut.progress;
     const ro = clear($('p-readouts'));
     add(ro,
@@ -465,6 +550,36 @@
     $('p-idle-sum').textContent = `Show idle (${v.idle.length})`;
     const idle = clear($('p-idle'));
     v.idle.forEach((r) => add(idle, areaRow(r, now)));
+
+    $('p-dropped-wrap').hidden = !v.dropped.length;
+    $('p-dropped-h').textContent = `Dropped (${v.dropped.length})`;
+    const out = clear($('p-dropped'));
+    v.dropped.forEach((x) => add(out, droppedRow(x)));
+    // The bar goes by itself when the drop is gone, taken back elsewhere for one.
+    if (undo && !press && !v.dropped.some((x) => x.id === undo.id)) hideUndo();
+    $('p-undo').disabled = !!press;
+    $('p-undo').textContent = press && press.key === 'p-undo' ? 'Putting back' : 'Undo';
+    $('p-bar').querySelectorAll('.err').forEach((e) => e.remove());
+    add($('p-bar'), pressTrouble('p-undo'));
+    if (focused && $(focused) && document.activeElement !== $(focused)) $(focused).focus({ preventScroll: true });
+  }
+  // A dropped notice: switched off. While its card has nothing new, the card's small text and way in
+  // are here too, since that text was not dropped and shows nowhere else.
+  function droppedRow(x) {
+    const r = x.area, seen = Number.isFinite(x.seenAt);
+    const row = el('article', 'row dropped');
+    add(row, add(el('div', 'top'), el('span', 'name', r.name), el('span', seen ? 'tag seen' : 'tag unseen', seen ? 'Seen' : 'Not seen yet')));
+    add(row, el('p', 'next', x.words));
+    if (x.here && r.detail) add(row, el('p', 'detail', r.detail));
+    const meta = el('div', 'meta');
+    if (Number.isFinite(x.at)) add(meta, el('span', null, `${x.back ? 'Put back' : 'Dropped'} ${L.dt(x.at)}`));
+    if (x.source) add(meta, el('span', null, 'Posted by ' + x.source));
+    if (seen) add(meta, el('span', null, `Seen by ${x.seenBy}, ${L.dt(x.seenAt)}`));
+    add(row, meta);
+    const key = backKey(x);
+    const back = x.back ? null : pressButton(key, 'Put back', 'Putting back', `Put back the notice of ${r.name}`, () => putBack(x, key));
+    if (x.back) add(row, el('p', 'detail', 'It shows again when its writer has read this, if it is still open.'));
+    return add(row, pressTrouble(key), add(el('div', 'acts'), x.here && openButton(r), back));
   }
   function areaRow(r, now) {
     const row = el('article', 'row ' + r.state + (L.isStale(r, now) ? ' old' : ''));
@@ -481,12 +596,10 @@
     }
     if (r.source) add(meta, el('span', null, 'by ' + r.source));
     add(row, meta);
-    if (r.link) {
-      const a = el('a', 'btn open', r.state === 'needs_you' || r.state === 'blocked' ? 'Open channel to act' : 'Open channel');
-      a.href = r.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
-      add(row, a);
-    }
-    return row;
+    const key = dropKey(r);
+    const drop = r.state !== 'idle' && r.next ? pressButton(key, 'Drop', 'Dropping', `Drop the notice of ${r.name}`, () => dropIt(r)) : null;
+    const open = openButton(r);
+    return add(row, pressTrouble(key), (open || drop) && add(el('div', 'acts'), open, drop));
   }
 
   // ---------- Rig tab ----------
@@ -936,12 +1049,14 @@
   async function load() {
     if (busy) return;
     busy = true;
-    const before = arranged;
+    const before = arranged, drops = pressed;
     try {
       const [p, r, n, y, a] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay'), rpc('board_apps')]);
       if ([p, r, n].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
       Object.assign(cut, { progress: p.status !== 'fulfilled', rig: r.status !== 'fulfilled', news: n.status !== 'fulfilled', relay: y.status !== 'fulfilled', apps: a.status !== 'fulfilled' });
-      if (p.status === 'fulfilled') { progressRows = Array.isArray(p.value) ? p.value : []; progressAt = Date.now(); showErr('p-err', ''); }
+      // A read that set out before a drop was kept has the old cards in it, and the answer to the drop was newer.
+      if (drops !== pressed) cut.progress = false;
+      else if (p.status === 'fulfilled') { progressRows = Array.isArray(p.value) ? p.value : []; progressAt = Date.now(); showErr('p-err', ''); }
       else showErr('p-err', `Could not reach the board.${Number.isFinite(progressAt) ? ` Showing what was read at ${L.hstr(progressAt)} hrs.` : ''}`);
       if (r.status === 'fulfilled') { rigData = r.value || {}; rigAt = Date.now(); showErr('r-err', ''); }
       else showErr('r-err', `Could not reach the board.${Number.isFinite(rigAt) ? ` Showing what was read at ${L.hstr(rigAt)} hrs.` : ''}`);
@@ -1002,6 +1117,8 @@
   function signedOutView(msg) {
     stopPolling();
     stopArranging();
+    hideUndo();
+    press = null; trouble = null;
     orderSaved = false;
     Object.keys(cut).forEach((t) => { delete cut[t]; });
     appsData = null; appsAt = NaN; progressRows = null; rigData = null; newsData = null; relayData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN; relayAt = NaN;

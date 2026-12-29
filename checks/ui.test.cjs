@@ -1,6 +1,6 @@
 // Page test: loads index.html in jsdom with a fake Supabase client, signs in, and checks
-// what each tab shows. No network: the fake answers the six board_* reads and the one write,
-// board_apps_arrange. Dragging itself needs a real browser: here the arrow keys do the moving.
+// what each tab shows. No network: the fake answers the six board_* reads and the three writes,
+// board_apps_arrange, board_drop and board_drop_back. Dragging itself needs a real browser: here the arrow keys do the moving.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,8 +39,20 @@ function sampleData(now) {
 // A time as the page writes it, in Singapore.
 const L8 = (ms) => { const p = new Date(ms + 8 * H).toISOString(); return `${p.slice(8, 10)}/${p.slice(5, 7)}/${p.slice(2, 4)} ${p.slice(11, 13)}${p.slice(14, 16)} hrs`; };
 
+// What migration 0015 does with a press, in short. A drop is seen when a test sets seen_at on it.
+let dropId = 0;
+function press(cards, name, args) {
+  if (name === 'board_drop') {
+    const c = cards.find((x) => x.id === args.p_card);
+    if (!c || c.next !== args.p_next) return false;
+    c.drops = [{ id: ++dropId, words: c.next, source: c.source || '', at: new Date().toISOString(), put_back: false, seen_by: null, seen_at: null, on_card: true }, ...(c.drops || [])];
+    return true;
+  }
+  cards.forEach((c) => { c.drops = (c.drops || []).flatMap((x) => (x.id !== args.p_id ? [x] : x.seen_at ? [{ ...x, id: ++dropId, put_back: true, seen_by: null, seen_at: null }] : [])); });
+  return true;
+}
 function fakeSupabase(opts) {
-  const calls = { signIn: [], signOut: 0, rpc: [] };
+  const calls = { signIn: [], signOut: 0, rpc: [], press: [] };
   let session = opts.signedIn ? { user: { id: 'u' } } : null;
   const client = {
     auth: {
@@ -58,7 +70,7 @@ function fakeSupabase(opts) {
       if (!session) return { data: null, error: { code: '42501', message: 'not allowed' } };
       if (opts.member === false) return { data: null, error: { code: '42501', message: 'not allowed' } };
       if (name === 'board_me') return { data: { name: 'Gary' }, error: null };
-      if (name === 'board_progress') return { data: opts.data.progress, error: null };
+      if (name === 'board_progress') return { data: JSON.parse(JSON.stringify(await opts.data.progress)), error: null };
       if (name === 'board_rig') return { data: opts.data.rig, error: null };
       if (name === 'board_news') return { data: opts.data.news || { latest: null }, error: null };
       if (name === 'board_relay') return opts.relayError ? { data: null, error: opts.relayError } : { data: opts.data.relay || { members: [], pairs: [], flow: [] }, error: null };
@@ -67,6 +79,11 @@ function fakeSupabase(opts) {
         if (opts.save) { const answer = await opts.save(args); if (answer) return answer; }
         opts.data.apps = { ...opts.data.apps, layout: JSON.parse(JSON.stringify(args.p_layout)) };
         return { data: opts.data.apps.layout, error: null };
+      }
+      if (name === 'board_drop' || name === 'board_drop_back') {
+        calls.press.push({ ...args });
+        if (opts.press) { const answer = await opts.press(name, args); if (answer) return answer; }
+        return { data: { ok: press(opts.data.progress, name, args), cards: JSON.parse(JSON.stringify(opts.data.progress)) }, error: null };
       }
       return { data: null, error: { message: 'unknown' } };
     },
@@ -81,6 +98,7 @@ async function boot(opts) {
   if (opts.ua) Object.defineProperty(w.navigator, 'userAgent', { value: opts.ua });
   if (opts.wide) w.matchMedia = (q) => ({ matches: /min-width/.test(q), addEventListener() {} });
   if (opts.tab) w.sessionStorage.setItem('sb-tab', opts.tab);
+  w.Element.prototype.scrollIntoView = () => {}; // jsdom has no layout
   const fake = fakeSupabase(opts);
   w.supabase = { createClient: () => fake.client };
   // The clock's own timer, so a test can run it at once instead of waiting.
@@ -173,6 +191,145 @@ test('sign in, then the Progress tab', () => page({ signedIn: false, data: sampl
   assert.equal(text(d.getElementById('p-idle-sum')), 'Show idle (1)');
   assert.equal(text(d.getElementById('count-progress')), '1');
   assert.match(text(d.getElementById('p-readouts')), /Needs you 1 .*Blocked 1 .*Next date 31\/12\/26/);
+}));
+
+// ---------- Progress tab: dropping a notice ----------
+const cardsIn = (d, box) => [...d.querySelectorAll(`#${box} .row`)];
+const areas = (d, box) => cardsIn(d, box).map((r) => text(r.querySelector('.name')));
+const dropData = () => {
+  const data = sampleData(Date.now());
+  Object.assign(data.progress[1], { name: 'Job hunt', detail: 'Another matter stands here', source: 'morning brief' });
+  data.apps = { now: new Date().toISOString(), live: {}, apps: [{ id: 'hunt', name: 'Test hunt', section: 'Lists', link: 'https://example.com/', card: 'jobhunt' }] };
+  return data;
+};
+
+test('Drop: the notice moves to the Dropped section and counts nowhere', () => {
+  const data = dropData();
+  return page({ signedIn: true, data, tab: 'progress' }, async ({ d, calls }) => {
+    assert.equal(d.getElementById('p-dropped-wrap').hidden, true);
+    // a Drop button on each live card, none on an idle one
+    assert.deepEqual([...d.querySelectorAll('#p-live .acts button')].map((b) => b.id), ['drop-jobhunt', 'drop-weather', 'drop-localllm']);
+    assert.equal(d.querySelectorAll('#p-idle button').length, 0);
+    assert.equal(d.getElementById('drop-jobhunt').getAttribute('aria-label'), 'Drop the notice of Job hunt');
+    assert.match(text(d.getElementById('a-list')), /Needs you/);
+    d.getElementById('drop-jobhunt').click();
+    assert.equal(text(d.getElementById('drop-jobhunt')), 'Dropping');
+    assert.ok([...d.querySelectorAll('#p-live .acts button')].every((b) => b.disabled)); // one at a time
+    await settle();
+    assert.deepEqual(calls.press, [{ p_card: 'jobhunt', p_next: 'Reply to recruiter' }]);
+    assert.deepEqual(areas(d, 'p-live'), ['Weather', 'Local LLM']);
+    assert.deepEqual(areas(d, 'p-dropped'), ['Job hunt']);
+    assert.equal(text(d.getElementById('p-dropped-h')), 'Dropped (1)');
+    const row = cardsIn(d, 'p-dropped')[0];
+    assert.equal(row.className, 'row dropped');
+    assert.match(text(row), /^Job hunt Not seen yet Reply to recruiter Another matter stands here Dropped \d\d\/\d\d\/\d\d \d{4} hrs Posted by morning brief Put back$/);
+    assert.match(text(d.getElementById('p-readouts')), /^Needs you 0 Nothing waiting Blocked 1 Weather Next date None/);
+    assert.equal(text(d.getElementById('count-progress')), '0');
+    // the Apps tab's tile that reads the card no longer calls for him, and is no missing reading
+    assert.match(text(d.getElementById('a-list')), /Test hunt Dropped You dropped its notice\. No new one yet\. Progress card, dropped /);
+    assert.ok(d.querySelector('#a-list .app.off'));
+    assert.doesNotMatch(text(d.getElementById('a-fresh')), /no fresh status/);
+    // Undo is in his hand, and a new version's bar does not cover it
+    assert.equal(d.getElementById('p-bar').hidden, false);
+    assert.equal(text(d.getElementById('p-said')), 'Dropped: Job hunt');
+    assert.equal(d.activeElement.id, 'p-undo');
+    assert.ok(d.body.classList.contains('undoing'));
+    d.getElementById('p-undo').click();
+    await settle();
+    assert.deepEqual(areas(d, 'p-live'), ['Job hunt', 'Weather', 'Local LLM']);
+    assert.equal(d.getElementById('p-dropped-wrap').hidden, true);
+    assert.equal(d.getElementById('p-bar').hidden, true);
+    assert.equal(d.activeElement.id, 'drop-jobhunt');
+    assert.equal(text(d.getElementById('count-progress')), '1');
+  });
+});
+
+test('Dropped: seen, a new notice on the card, put back later', () => {
+  const data = dropData();
+  return page({ signedIn: true, data, tab: 'progress' }, async ({ d }) => {
+    const refresh = async () => { d.querySelector('#p-fresh button').click(); await settle(); };
+    d.getElementById('drop-jobhunt').click();
+    await settle();
+    // the scan has seen it and put up the next matter: that one is live, the drop stays listed
+    const card = data.progress[1];
+    Object.assign(card.drops[0], { seen_by: 'morning <b>brief</b>', seen_at: new Date().toISOString(), on_card: false });
+    Object.assign(card, { next: 'Pick a made-up date', state: 'needs_you' });
+    await refresh();
+    assert.deepEqual(areas(d, 'p-live'), ['Job hunt', 'Weather', 'Local LLM']);
+    let row = cardsIn(d, 'p-dropped')[0];
+    assert.match(text(row), /^Job hunt Seen Reply to recruiter Dropped .* hrs Posted by morning brief Seen by morning <b>brief<\/b>, \d\d\/\d\d\/\d\d \d{4} hrs Put back$/);
+    // Put back after it was seen: the writer still has to hear of it, so the page says so
+    row.querySelector('button').click();
+    await settle();
+    row = cardsIn(d, 'p-dropped')[0];
+    assert.match(text(row), /^Job hunt Not seen yet Reply to recruiter Put back .* It shows again when its writer has read this, if it is still open\.$/);
+    assert.equal(row.querySelector('button'), null);
+    // the words are on the card again: live, and no longer in this section
+    card.drops[0].on_card = true; card.next = 'Reply to recruiter';
+    await refresh();
+    assert.equal(d.getElementById('p-dropped-wrap').hidden, true);
+    assert.ok(areas(d, 'p-live').includes('Job hunt'));
+  });
+});
+
+test('Drop: a press that is not kept leaves the card and says so', () => {
+  const data = dropData();
+  let answer = () => ({ data: null, error: { message: 'network' } });
+  return page({ signedIn: true, data, tab: 'progress', press: () => answer() }, async ({ d }) => {
+    const card = () => cardsIn(d, 'p-live')[0];
+    d.getElementById('drop-jobhunt').click();
+    await settle();
+    assert.equal(text(card().querySelector('.err')), 'The board did not answer. Try again.');
+    assert.equal(d.getElementById('p-dropped-wrap').hidden, true);
+    assert.equal(d.getElementById('p-bar').hidden, true);
+    assert.equal(d.getElementById('drop-jobhunt').disabled, false);
+    // an ok with the card unchanged is not taken for a drop
+    answer = () => ({ data: { ok: true, cards: data.progress }, error: null });
+    d.getElementById('drop-jobhunt').click();
+    await settle();
+    assert.ok(card().querySelector('.err'));
+    // the card got other words since he read it: nothing dropped, and the new words are there
+    data.progress[1].next = 'Something new'; answer = () => null;
+    d.getElementById('drop-jobhunt').click();
+    await settle();
+    assert.match(text(card()), /Something new .* Not dropped: this card has just changed\. Read it again first\./);
+    // the next press works, and an Undo that fails keeps its bar
+    d.getElementById('drop-jobhunt').click();
+    await settle();
+    assert.deepEqual(areas(d, 'p-dropped'), ['Job hunt']);
+    answer = () => ({ data: null, error: { message: 'network' } });
+    d.getElementById('p-undo').click();
+    await settle();
+    assert.equal(d.getElementById('p-bar').hidden, false);
+    assert.match(text(d.getElementById('p-bar')), /The board did not answer\. Try again\./);
+    assert.deepEqual(areas(d, 'p-dropped'), ['Job hunt']);
+  });
+});
+
+test('Drop: a read that set out before the press does not bring the card back', () => {
+  const data = dropData();
+  let hold = null;
+  return page({ signedIn: true, data, tab: 'progress' }, async ({ d }) => {
+    const old = JSON.parse(JSON.stringify(data.progress)), real = Object.getOwnPropertyDescriptor(data, 'progress');
+    Object.defineProperty(data, 'progress', { configurable: true, get: () => new Promise((r) => { hold = () => r(old); }) });
+    d.querySelector('#p-fresh button').click();
+    await settle();
+    Object.defineProperty(data, 'progress', real);
+    d.getElementById('drop-jobhunt').click();
+    await settle();
+    assert.deepEqual(areas(d, 'p-dropped'), ['Job hunt']);
+    hold();
+    await settle();
+    assert.deepEqual(areas(d, 'p-dropped'), ['Job hunt']);
+    assert.equal(d.getElementById('p-err').hidden, true);
+  });
+});
+
+test('Drop: a refused sign-in signs out', () => page({ signedIn: true, data: dropData(), tab: 'progress', press: () => ({ data: null, error: { code: '42501', message: 'not allowed' } }) }, async ({ d, calls }) => {
+  d.getElementById('drop-jobhunt').click();
+  await settle();
+  assert.equal(calls.signOut, 1);
+  assert.equal(d.getElementById('signin').hidden, false);
 }));
 
 test('Rig tab: live bookings, needs you, finished folded, writer note', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
@@ -1247,7 +1404,6 @@ test('Arrange: he adds a section, puts a tile in it, and it is there after Done'
     const heads = () => [...d.querySelectorAll('#a-list h2')].map(text), $ = (id) => d.getElementById(id);
     const type = (v) => { $('sec-input').value = v; $('sec-input').dispatchEvent(new d.defaultView.Event('input', { bubbles: true })); };
     const press = (k) => $('sec-input').dispatchEvent(new d.defaultView.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
-    d.defaultView.Element.prototype.scrollIntoView = () => {};
     $('a-arrange').click();
     // the board's own two keep their names, since a new app goes by them
     assert.equal(d.querySelectorAll('[id^=sec-name], [id^=sec-off]').length, 0);
@@ -1302,7 +1458,6 @@ test('Arrange: Done takes a name still in its box, stops at one it can\'t use, a
   return page({ signedIn: true, data }, async ({ d, calls }) => {
     const $ = (id) => d.getElementById(id);
     const type = (v) => { $('sec-input').value = v; $('sec-input').dispatchEvent(new d.defaultView.Event('input', { bubbles: true })); };
-    d.defaultView.Element.prototype.scrollIntoView = () => {};
     $('a-arrange').click();
     $('a-add').click();
     type('Gone');

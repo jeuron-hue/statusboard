@@ -71,7 +71,14 @@
       <p class="fresh" id="p-fresh"></p>
       <p class="err" id="p-err" role="alert" hidden></p>
       <div class="list" id="p-live"></div>
+      <div id="p-dropped-wrap" hidden>
+        <h2 class="p-h" id="p-dropped-h" tabindex="-1"></h2>
+        <p class="sub">These no longer count above. Whoever posts the cards reads your drops at its next scan.</p>
+        <div class="list" id="p-dropped"></div>
+      </div>
       <details id="p-idle-wrap" hidden><summary id="p-idle-sum">Show idle</summary><div class="list" id="p-idle"></div></details>
+      <div class="bar" id="p-bar" hidden><p id="p-said"></p><button type="button" id="p-undo">Undo</button></div>
+      <p class="sr" id="p-say" role="status"></p>
     </section>
 
     <section role="tabpanel" id="panel-rig" aria-labelledby="tab-rig" hidden>
@@ -105,7 +112,7 @@
     </section>
   </div>
 
-  <footer><span id="version">v0.17.1</span> · dates dd/mm/yy, times Singapore</footer>
+  <footer><span id="version">v0.18.0</span> · dates dd/mm/yy, times Singapore</footer>
 </main>
 <template id="dial"><svg viewBox="0 0 200 92"><path d="M98 112L99.2 18L100 14L100.8 18L102 112Z"/></svg></template>
 <div class="update" id="update" hidden><span>A new version is ready.</span><button type="button" id="reload">Reload</button></div>

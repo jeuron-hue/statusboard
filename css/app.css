@@ -151,7 +151,7 @@ a.push:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
 .bar .err{flex:1 0 100%;order:-1}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* a new version waits with its button until he is done moving tiles */
-.arranging .update{display:none}
+.arranging .update,.undoing .update{display:none}
 .arranging footer{margin-bottom:8px}
 
 /* readouts */
@@ -211,7 +211,18 @@ details[open]>summary{background:radial-gradient(ellipse at center,var(--lit-mid
 .meta .due{color:var(--accent);font-weight:700}
 .meta .old{color:var(--watch);font-weight:700}
 .row.needs_you :is(.detail,.meta,.who,.due,.old){color:var(--l-ink)}
-.open{margin-top:auto}
+.row > .err{align-self:stretch;margin:4px 0 8px}
+/* the way in on the left, Drop at the far end, so one is not pressed for the other */
+.acts{align-self:stretch;margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.acts > button{margin-left:auto}
+/* dropped: under the live cards, and switched off, since nothing here asks for him. Only the lamp of
+   one that no writer has seen yet still waits */
+#p-dropped-wrap{margin-top:20px}
+.p-h{display:table;font:700 17px/22px var(--font-plate);letter-spacing:.02em;padding:1px 10px;background:var(--black);color:var(--plate-ink);border:1px solid var(--black-hi);border-radius:2px}
+.row.dropped{background:var(--off);border-color:var(--off-dim)}
+.row.dropped,.row.dropped :is(.detail,.meta){color:var(--off-ink)}
+.tag.unseen{background:var(--l-ivory)}
+.tag.seen{background:var(--l-off);color:var(--l-off-ink)}
 
 /* rig table */
 table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;line-height:18px;margin-top:12px;background:var(--paper-raised);color:var(--ink);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px}
@@ -418,7 +429,7 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
   .tabs [role=tab]{flex:1 1 auto;width:auto;font-size:16px;padding:4px 2px;white-space:nowrap}
   .count{padding:0 5px}
   .bar{padding:8px}
-  .bar p{flex-basis:100%}
+  #a-bar p{flex-basis:100%}
   #a-add{flex:1}
   .namer label,.ahead .none{flex-basis:100%}
   .ahead .none{order:1}
