@@ -600,6 +600,12 @@ test('Apps: the rig address opens on Windows only, and only localhost may be htt
     assert.deepEqual(opens({ link, rig_link: bad }, true), [link, false]);
   }
   assert.equal(L.safeLink(rig), '');
+  // an https address may name a port, on either device
+  const port = 'https://phone.example.test:12345/';
+  assert.equal(L.safeLink(port), port);
+  assert.deepEqual(opens({ link: port, rig_link: rig }, false), [port, false]);
+  assert.deepEqual(opens({ link, rig_link: port }, true), [port, false]);
+  assert.equal(L.safeLink('https://user:12345@example.test/'), '');
   assert.ok(L.onWindows('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0.0.0'));
   assert.ok(!L.onWindows('Mozilla/5.0 (Linux; Android 16; Pixel) Chrome/143.0.0.0 Mobile'));
   assert.ok(!L.onWindows(undefined));

@@ -9,14 +9,18 @@
 --     address everywhere else. It is the one place where plain http is allowed, and only to
 --     localhost with a port and nothing after it: a program on that very computer. The page checks
 --     the same again (L.rigLink). Every other address on the board stays https.
+--   * An https address, in link or rig_link, may now name a port. Still no user name or password.
 --   * live = 'rig': the page says who has the rig's card, worked out from the Rig tab's own read,
 --     board_rig. Nothing here reads the rig's tables.
 --   * public.board_apps passes rig_link on. Nothing else in it changes, and its grants stay.
 begin;
 
 alter table board.apps add column rig_link text
-  constraint apps_rig_link_check check (length(rig_link) <= 300 and (rig_link ~ '^http://localhost:[1-9][0-9]{1,4}/$' or rig_link ~ '^https://[a-z0-9.-]+/[^\s@%]*$'));
+  constraint apps_rig_link_check check (length(rig_link) <= 300 and (rig_link ~ '^http://localhost:[1-9][0-9]{1,4}/$' or rig_link ~ '^https://[a-z0-9.-]+(:[1-9][0-9]{0,4})?/[^\s@%]*$'));
 comment on column board.apps.rig_link is 'Where the tile opens on a Windows computer: http://localhost:<port>/ or an https address. Null when link is right everywhere.';
+
+alter table board.apps drop constraint apps_link_check;
+alter table board.apps add constraint apps_link_check check (length(link) <= 300 and link ~ '^https://[a-z0-9.-]+(:[1-9][0-9]{0,4})?/[^\s@%]*$');
 
 alter table board.apps drop constraint apps_live_check;
 alter table board.apps add constraint apps_live_check check (live in ('shop', 'travel', 'aichat', 'news', 'rig'));
