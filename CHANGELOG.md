@@ -2,6 +2,12 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.14.2, 29/12/26 1838 hrs, Apps tab
+- A tile with no test waiting reads "Ready". It read "Tested", which claimed a test that nobody had told the board of.
+- A line that only says what a tile opens shows no writer or date under it, and no longer goes dark after 30 days. Lines about a version or a waiting test work as before.
+- The notes for Claude say what a tile may say and open: only what its own button opens. The notes on migrations 0012 and 0013 now say that both are applied.
+- Tests for both.
+
 ## v0.14.1, 29/12/26 1021 hrs, project plates
 - Every project that books the rig has its own name plate on the Rig tab, in its own colour: Local LLM and World Sim as before, and now also Nursery, AI Chat, Weather, Retouch, Filter, Travelboard, I Can Tell, Reflux, Chemistry Notes, Home Cooking, and Gadgets and IT.
 - A project that is not on that list gets a plate too, with its key made readable and a colour that stays the same. Only a line that names no project keeps the dashed one.

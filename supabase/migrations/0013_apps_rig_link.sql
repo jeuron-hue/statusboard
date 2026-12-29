@@ -1,8 +1,7 @@
 -- statusboard 0013: a tile with a second address, for the rig, and the kind rig for its line
 -- (Local LLM's chat page, Gary's ask of 29/12/26).
--- NOT APPLIED when this file was written: the localllm-worldsim channel applies it, before the
--- release that uses it is merged, and then adds the row. This repo is public, so neither address
--- is in it.
+-- Applied 29/12/26 by the localllm-worldsim channel, which then added the row. This repo is
+-- public, so neither address is in it.
 --
 -- In plain words:
 --   * board.apps.rig_link is the address the tile opens on a Windows computer; link stays the

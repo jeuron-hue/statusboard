@@ -528,9 +528,22 @@ test('Apps: AI chat and Travelboard in words, quiet when unused', () => {
 test('Apps: a written line is lit for 30 days, then dark', () => {
   const line = (days, more) => oneApp({ line: 'Words.', by: 'P', to_test: true, at: iso(-24 * days), ...more });
   assert.deepEqual([line(29).lamp, line(29).word], ['wait', 'To test']);
-  assert.deepEqual([line(1, { to_test: false }).lamp, line(1, { to_test: false }).word], ['ok', 'Tested']);
   assert.deepEqual([line(31).lamp, line(31).word], ['off', 'Out of date']);
   assert.equal(line(1, { at: null }).lamp, 'off');
+  // with a version and no waiting test: Ready, never Tested, and it ages the same way
+  const done = (days) => line(days, { to_test: false, version: 'v1.2.3' });
+  assert.deepEqual([done(29).lamp, done(29).word], ['ok', 'Ready']);
+  assert.match(done(29).lines[0].meta, /^v1\.2\.3, P, /);
+  assert.deepEqual([done(31).lamp, done(31).word], ['off', 'Out of date']);
+});
+
+test('Apps: a line that only says what the tile opens does not age and names no writer', () => {
+  const says = (at, cut) => { const a = oneApp({ line: 'Opens X.', by: 'P', to_test: false, version: null, at }, { cut }); return [a.lines[0].text, a.lines[0].meta, a.word, a.lamp]; };
+  const lit = ['Opens X.', '', 'Ready', 'ok'];
+  assert.deepEqual(says(iso(-1)), lit);
+  assert.deepEqual(says(iso(-24 * 400)), lit);
+  assert.deepEqual(says(null), lit);
+  assert.deepEqual(says(iso(-1), { apps: true }), ['Opens X.', '', 'No reading', 'off']);
 });
 
 test('Apps: the most pressing lit line gives the lamp, and a dark line never does', () => {
