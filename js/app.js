@@ -29,6 +29,16 @@
     add(d, el('span', null, label), el('b', null, value), ...[].concat(small || []).map((s) => el('small', null, s)));
     return d;
   }
+  // The meter over a drive's free space: 0 to 500 GB, the needle against the end stop above that.
+  // With no fresh figure the needle lies below zero and the face is dark, so it never looks calm.
+  function dial(gb, dead) {
+    const d = el('div', 'dial' + (dead ? ' off' : ''));
+    d.setAttribute('aria-hidden', 'true');
+    const svg = $('dial').content.firstElementChild.cloneNode(true), line = svg.firstElementChild;
+    line.setAttribute('fill', dead ? '#43463F' : '#14170F');
+    line.setAttribute('transform', `rotate(${dead ? -60 : -54 + Math.min(512, Math.max(0, Number(gb))) * 0.216} 100 112)`);
+    return add(d, svg);
+  }
   function showErr(id, msg) { const e = $(id); e.textContent = msg || ''; e.hidden = !msg; }
 
   // ---------- state ----------
@@ -126,6 +136,7 @@
 
     const n = rows.running;
     const baton = section('r-baton', 'Baton', L.runningText(n, ctx.quiet));
+    if (ctx.quiet) baton.className = 'off';
     if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, ctx.quiet ? 'Nothing was running when the rig last sent.' : 'Nothing is running now.');
     draw(baton, rows.baton, ctx);
     const queued = section('r-queued', 'Queued', `${rows.waiting} waiting`);
@@ -285,9 +296,9 @@
     const needs = [...v.needs.map((b) => b.job), ...ses.needs.map((s) => s.session)];
     const ro = clear($('r-readouts'));
     add(ro,
-      readout('Rig now', ...nowOn, !on.length ? '' : on.some((o) => o.lost) ? 'r-stop' : 'r-ok'),
-      readout('Free from', ...free, ''),
-      readout('Needs you', String(needs.length), needs.join(', ') || 'Nothing waiting', needs.length ? 'r-need' : ''));
+      readout('Rig now', ...nowOn, on.some((o) => o.lost) ? 'r-stop' : quiet ? 'r-off' : on.length ? 'r-ok' : ''),
+      readout('Free from', ...free, quiet ? 'r-off' : ''),
+      readout('Needs you', String(needs.length), needs.join(', ') || 'Nothing waiting', needs.length ? 'r-need' : quiet ? 'r-off' : ''));
     // The tab count is the rows of Baton and Queued, and the failures that need Gary.
     const nSes = ses.open.length;
     setCount('count-rig', rows.baton.length + rows.queued.length + rows.needs, `${v.shown.length} live booking${v.shown.length === 1 ? '' : 's'}`
@@ -305,7 +316,10 @@
     const sent = Number.isFinite(last) ? `Sent ${L.hstr(last)} hrs, ${L.dstr(last)}` : 'Not sent yet';
     [['D: free', w.free_d_gb], ['E: free', w.free_e_gb]].forEach(([label, gb]) => {
       const m = L.diskMark(gb);
-      add(disks, readout(label, L.diskText(gb), L.DISK_WORD[m] || sent, m === 'stop' ? 'r-stop' : m === 'warn' ? 'r-warn' : ''));
+      const old = m === 'none' || !Number.isFinite(last) || now - last > L.WRITER_QUIET;
+      const box = readout(label, L.diskText(gb), L.DISK_WORD[m] || sent, [m === 'stop' ? 'r-stop' : m === 'warn' ? 'r-warn' : '', old ? 'r-off' : ''].filter(Boolean).join(' '));
+      box.insertBefore(dial(gb, old), box.children[1]);
+      add(disks, box);
     });
 
     const note = clear($('r-note'));

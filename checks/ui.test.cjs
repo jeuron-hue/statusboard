@@ -728,7 +728,13 @@ test('Rig tab: D: and E: free space with warn and stop marks', () => {
     assert.match(text(d2), /^D: free 412\.3 GB Sent \d{4} hrs, \d{2}\/\d{2}\/\d{2}$/);
     assert.equal(d2.className, 'readout');
     assert.match(text(e2), /^E: free not read Sent /);
-    assert.equal(e2.className, 'readout');
+    // the dial over each figure: a live needle on D:, and E: switched off with its needle below zero
+    const turn = (r) => Number(r.querySelector('.dial path').getAttribute('transform').match(/rotate\((-?[\d.]+)/)[1]);
+    assert.equal(d2.querySelector('.dial').className, 'dial');
+    assert.ok(turn(d2) > 0 && turn(d2) < 54);
+    assert.ok(e2.classList.contains('r-off'));
+    assert.equal(e2.querySelector('.dial').className, 'dial off');
+    assert.equal(turn(e2), -60);
   });
 });
 
