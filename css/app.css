@@ -88,24 +88,34 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
 .count.zero{background:transparent;color:inherit;border-color:currentColor}
 .count.info{background:var(--black);color:var(--plate-ink)}
 
-/* apps: a steel plate for each, its name and lamp on top, the status in a black window and a square
-   push-button that opens it. A line with no fresh reading is a dark window. No address, no button:
-   an empty slot says why. The button's link covers the plate, so a press anywhere opens the app */
-.app{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 72px;grid-template-rows:auto 1fr;gap:8px;padding:9px 10px 10px;background:var(--paper-raised);color:var(--ink);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px}
-.app .top{grid-column:1/3}
+/* apps: a steel plate for each. On top its name, its lamp and the push-button that opens it, below
+   them the status in a black window as wide as the plate. A line with no fresh reading is a dark
+   window. No address, no button: an empty slot says why. The button's link covers the plate, so a
+   press anywhere opens the app, and the button itself can be small.
+   Sections share rows: .grp is one section and takes as many columns as it has tiles (n1 to n4), so
+   two short ones sit side by side. They keep their order, also when that leaves a gap at the end of
+   a row. The line after a section's name runs as far as its tiles do. Columns: 1 on a phone, 2 from
+   600 px, 3 from 900, 4 from 1200 */
+#a-list,.set{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#a-list{margin-top:8px;row-gap:12px}
+.grp{display:grid;grid-template-rows:auto 1fr;gap:5px}
+.grp h2{display:flex;align-items:center;gap:10px;font:700 18px/22px var(--font-plate)}
+.grp h2::after{content:"";flex:1;height:2px;background:var(--wall-muted);opacity:.45}
+.app{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr;gap:4px 8px;padding:4px 5px 5px;background:var(--paper-raised);color:var(--ink);border:2px solid;border-color:var(--steel-hi) var(--steel-lo) var(--steel-lo) var(--steel-hi);border-radius:3px}
+.app .top{align-items:center;padding-left:5px}
 .app h3{margin:0;overflow-wrap:anywhere}
-.win{display:flex;flex-direction:column;background:var(--black);border:2px solid;border-color:var(--steel-lo) var(--steel-hi) var(--steel-hi) var(--steel-lo);border-radius:3px;overflow:hidden}
-.ln{flex:1 0 auto;padding:6px 9px 7px;color:var(--plate-ink)}
+.win{grid-area:2/1/3/3;display:flex;flex-direction:column;background:var(--black);border:2px solid;border-color:var(--steel-lo) var(--steel-hi) var(--steel-hi) var(--steel-lo);border-radius:3px;overflow:hidden}
+.ln{flex:1 0 auto;padding:4px 8px 6px;color:var(--plate-ink)}
 .ln + .ln{border-top:1px solid var(--black-hi)}
-.ln p{margin:0;font-size:14px;line-height:19px;overflow-wrap:anywhere}
-.ln small{display:block;margin-top:2px;font-size:12px;line-height:16px;color:var(--plate-muted)}
+.ln p{margin:0;font-size:14px;line-height:18px;overflow-wrap:anywhere}
+.ln small{display:block;margin-top:1px;font-size:12px;line-height:15px;color:var(--plate-muted)}
 .ln.off,.ln.off small{background:var(--off);color:var(--off-ink)}
-.push{align-self:stretch;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:4px solid var(--black);border-radius:6px;background:linear-gradient(var(--cap-hi),var(--cap) 45%,var(--cap-lo));color:var(--cap-ink);font:700 17px/20px var(--font-plate);letter-spacing:.02em;text-decoration:none}
-.push small{font:400 12px/15px var(--font-sans);letter-spacing:0}
+.push{grid-area:1/2;align-self:center;min-width:62px;min-height:34px;padding:0 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:3px solid var(--black);border-radius:5px;background:linear-gradient(var(--cap-hi),var(--cap) 45%,var(--cap-lo));color:var(--cap-ink);font:700 16px/16px var(--font-plate);letter-spacing:.02em;text-decoration:none}
+.push small{font:400 12px/12px var(--font-sans);letter-spacing:0}
 a.push::after{content:"";position:absolute;inset:0}
 .app:active a.push{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
-a.push:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-.push.none{border:2px dashed var(--line-strong);background:transparent;color:var(--ink-muted);font-size:14px;line-height:17px;padding:0 4px}
+a.push:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
+.push.none{max-width:76px;border:2px dashed var(--line-strong);background:transparent;color:var(--ink-muted);font-size:13px;line-height:14px;padding:0 4px}
 
 /* readouts */
 .readouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
@@ -367,6 +377,23 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
   .tabs{display:flex;gap:6px}
   .tabs [role=tab]{flex:1 1 auto;width:auto;font-size:16px;padding:4px 2px;white-space:nowrap}
   .count{padding:0 5px}
+}
+/* the Apps tab's columns: see .grp */
+@media(min-width:600px){
+  #a-list,.n2 .set,.n3 .set,.n4 .set{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .n2,.n3,.n4{grid-column:span 2}
+}
+@media(min-width:900px){
+  #a-list,.n3 .set,.n4 .set{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .n3,.n4{grid-column:span 3}
+  #a-list,.set{column-gap:12px}
+}
+@media(min-width:1200px){
+  #a-list,.n4 .set{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .n4{grid-column:span 4}
+  /* when it was read, and Refresh, use the empty end of the tabs' row, and stay there with the tabs */
+  #panel-apps{display:flow-root;margin-top:0}
+  #a-fresh{position:sticky;top:25px;z-index:6;display:flex;align-items:center;justify-content:flex-end;width:480px;height:36px;margin:-61px 0 25px auto}
 }
 /* wide screens (desktop, tablet across): use the width. Cards sit in 2 columns, 3 on very wide
    screens; each card in a row grows to the tallest, with its button at the bottom. Phones keep

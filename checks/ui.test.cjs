@@ -1037,6 +1037,18 @@ test('Apps tab: first, open on start, a tile for each app with its status and a 
   });
 });
 
+test('Apps tab: a section is as wide as its number of tiles, up to 4, and all stay in the list\'s order', () => {
+  const data = sampleData(Date.now());
+  const some = (section, n) => Array.from({ length: n }, (_, i) => ({ id: `${section}-${i}`, name: `${section} ${i}`, section, link: 'https://example.test/', line: 'Opens a test page.' }));
+  data.apps = { live: {}, apps: [...some('one', 1), ...some('three', 3), ...some('six', 6), ...some('two', 2)] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    const groups = [...d.getElementById('a-list').children];
+    assert.deepEqual(groups.map((g) => [g.className, text(g.querySelector('h2')), g.querySelectorAll('.set > .app').length]),
+      [['grp n1', 'one', 1], ['grp n3', 'three', 3], ['grp n4', 'six', 6], ['grp n2', 'two', 2]]);
+    assert.deepEqual(tiles(d).map((t) => text(t.querySelector('h3'))), data.apps.apps.map((a) => a.name));
+  });
+});
+
 test('Apps tab: a tile with an address for the rig opens it on Windows, and says it works there only', async () => {
   const data = sampleData(Date.now());
   data.apps = { live: {}, apps: [{ id: 'chat', name: 'Test chat', section: 'Tools', link: 'https://phone.example.test/', rig_link: 'http://localhost:12345/', live: 'rig' },
