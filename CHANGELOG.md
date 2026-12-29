@@ -2,6 +2,12 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.17.1, 29/12/26 2314 hrs, control room look
+- The sign-in panel no longer says "SB-00". Its heading is a black name plate beside a switch turned to off, since nobody is signed in there.
+- The "SB" line above the title is gone. The date and time are now a panel clock on the right, over Sign out, in larger figures.
+- The clock runs by itself, also while signed out. Before, the time only moved when the board was read. Each tab still says when it was read.
+- Tests for the marks and the clock.
+
 ## v0.17.0, 29/12/26 2052 hrs, Apps tab
 - You add sections yourself. While arranging, Add a section asks for a name, and the new section is there at once to drag tiles into, on the computer and the phone.
 - A section you made can be renamed, and removed while it is empty. Any section can move up or down with its arrows.

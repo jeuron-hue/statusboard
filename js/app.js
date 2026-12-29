@@ -5,10 +5,11 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.17.0';
+  const APP_VERSION = '0.17.1';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
+  const CLOCK_MS = 5e3;
   const SAVE_MS = 20e3; // no answer to a save by then counts as not saved
   const L = window.SBLogic;
   const $ = (id) => document.getElementById(id);
@@ -917,9 +918,13 @@
     b.addEventListener('click', () => load());
     return b;
   }
+  // The panel clock, date and time in Singapore. It runs by itself, also while signed out: it looks
+  // like a clock, so it may never stand still. When the board was read is said on each tab.
   function stamp() {
     const now = Date.now();
-    $('stamp').textContent = `SB · ${L.dstr(now)} · ${L.hstr(now)} hrs`;
+    const [day, time] = $('stamp').children;
+    day.textContent = L.dstr(now);
+    time.textContent = `${L.hstr(now)} hrs`;
   }
   async function rpc(name, args) {
     const { data, error } = await sb.rpc(name, args);
@@ -931,7 +936,6 @@
   async function load() {
     if (busy) return;
     busy = true;
-    stamp();
     const before = arranged;
     try {
       const [p, r, n, y, a] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay'), rpc('board_apps')]);
@@ -1048,7 +1052,7 @@
     await signedInView();
   });
   $('signout').addEventListener('click', async () => { await sb.auth.signOut(); signedOutView(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('app').hidden) load(); });
+  document.addEventListener('visibilitychange', () => { stamp(); if (document.visibilityState === 'visible' && !$('app').hidden) load(); });
 
   // ---------- installable: service worker and update prompt ----------
   $('version').textContent = 'v' + APP_VERSION;
@@ -1067,6 +1071,7 @@
 
   // ---------- start ----------
   stamp();
+  setInterval(stamp, CLOCK_MS);
   sb.auth.getSession().then(({ data }) => (data && data.session ? signedInView() : signedOutView()))
     .catch(() => signedOutView());
   window.__statusboard = { APP_VERSION };
