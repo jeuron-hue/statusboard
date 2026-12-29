@@ -628,7 +628,7 @@ test('Apps: sections keep the board\'s order, a kind this version does not know 
   const v = L.appsView({ apps: [{ id: 'a', section: 'Two' }, { id: 'b', section: 'One', live: 'constructor' }, { id: 'c', section: 'Two' }, null] }, null, null, {}, NOW);
   assert.deepEqual(v.sections.map((s) => [s.name, s.across, s.rows, s.apps.map((x) => [x.name, x.first])]), [['Two', 4, [['a', 'c']], [['a', true], ['c', false]]], ['One', 4, [['b']], [['b', true]]]]);
   assert.deepEqual([v.total, v.dark], [3, 3]);
-  assert.deepEqual(L.appsView(null, null, null, {}, NOW), { sections: [], total: 0, dark: 0 });
+  assert.deepEqual(L.appsView(null, null, null, {}, NOW), { sections: [], total: 0, dark: 0, given: [] });
 });
 
 test('project plates: names, loose keys, and a plate of its own for a project nobody listed', () => {
@@ -814,4 +814,39 @@ test('Apps order: the arrow keys reach every place on both grids, and stop at th
   }
   // two across: down goes to the row below, also when that row is short
   assert.equal(press(lay(['Apps', 4, 'abc']), 'b', 2, 'Down')[0].rows.flat().join(''), 'acb');
+});
+
+test('Apps sections: he adds one at the end, names it, moves it, and takes it away only while empty', () => {
+  const plus = L.addSection(PAGE, '  My   tools ');
+  assert.deepEqual(seen(plus), [...seen(PAGE), ['My tools', 5]]);
+  assert.equal(PAGE.length, 2);
+  // empty, it is kept and read back, and a tile can go in from either grid
+  assert.deepEqual(seen(L.layoutOf(board({ Lists: 'abcdef', Apps: 'ghijklmno' }), plus)), seen(plus));
+  assert.deepEqual(seen(L.tidy(L.moveTo(plus, 'a', 2, 0, 4))), [['Lists', 6, 'bcdef'], ['Apps', 5, 'ghijk', 'lmno'], ['My tools', 5, 'a']]);
+  const full = L.moveToPlace(plus, 'a', 2, 0);
+  assert.deepEqual(seen(full)[2], ['My tools', 5, 'a']);
+  assert.deepEqual(L.moveByKey(plus, 'o', 'ArrowDown', 1)[2].rows, [['o']]);
+  assert.deepEqual(seen(L.removeSection(full, 2)), seen(full)); // never with a tile in it
+  assert.deepEqual(seen(L.removeSection(plus, 2)), seen(PAGE));
+  assert.deepEqual(seen(L.renameSection(full, 2, ' Bench ')).map((s) => s[0]), ['Lists', 'Apps', 'Bench']);
+  assert.deepEqual(L.moveSection(plus, 2, -1).map((s) => s.name), ['Lists', 'My tools', 'Apps']);
+  assert.deepEqual(L.moveSection(plus, 0, 1).map((s) => s.name), ['Apps', 'Lists', 'My tools']);
+  for (const [at, by] of [[0, -1], [2, 1], [7, 1]]) assert.ok(L.sameLayout(L.moveSection(plus, at, by), plus));
+  // a new app of a section he moved or emptied still finds it
+  assert.deepEqual(seen(L.layoutOf(board({ Lists: 'abcdefz', Apps: 'ghijklmno' }), L.moveSection(full, 2, -1))), [['Lists', 6, 'bcdefz'], ['My tools', 5, 'a'], ['Apps', 5, 'ghijk', 'lmno']]);
+  assert.deepEqual(L.addSection([], 'One')[0].across, 4);
+  assert.deepEqual(L.appsView({ apps: [{ id: 'a', section: 'Two' }, { id: 'b' }, { id: 'c', section: 'Two' }], layout: lay(['Mine', 4, 'ac']) }, null, null, {}, NOW).given, ['Two', 'Other']);
+});
+
+test('Apps sections: a name that can\'t be used is refused in plain words', () => {
+  assert.equal(L.nameTrouble(PAGE, -1, 'Tools'), '');
+  for (const v of ['', '   ', null, undefined]) assert.equal(L.nameTrouble(PAGE, -1, v), 'Type a name first.');
+  for (const v of ['Apps', ' apps ', 'APPS']) assert.equal(L.nameTrouble(PAGE, -1, v), 'There is already a section called Apps.');
+  assert.equal(L.nameTrouble(PAGE, 1, 'APPS'), ''); // its own name, in other letters
+  assert.equal(L.nameTrouble(PAGE, 1, 'lists'), 'There is already a section called Lists.');
+  assert.equal(L.nameTrouble(PAGE, -1, 'x'.repeat(40)), '');
+  assert.match(L.nameTrouble(PAGE, -1, 'x'.repeat(41)), /too long: 40 characters/);
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ name: `s${i}`, across: 4, rows: [] }));
+  assert.equal(L.nameTrouble(twelve, -1, 'One more'), '12 sections is the most the board keeps.');
+  assert.equal(L.nameTrouble(twelve, 3, 'Another name'), '');
 });

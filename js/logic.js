@@ -742,7 +742,8 @@
   // res is board_apps' answer, progress and news the other tabs' own reads, cut the tabs whose last
   // read failed. here: rig and rigAt, the Rig tab's read and when, and windows, true on a Windows
   // computer. Gives the sections in Gary's order, each with its rows of ids, how many tiles go across,
-  // and its tiles; first is true on a tile that starts a row. A section can be empty.
+  // and its tiles; first is true on a tile that starts a row. A section can be empty. given: the
+  // sections that the board itself names, where a new tile would go.
   function appsView(res, progress, news, cut, now, here = {}) {
     const live = (res && res.live) || {};
     const byId = Object.create(null);
@@ -767,7 +768,7 @@
       if (!best) dark++;
     });
     const sections = layoutOf(known, res && res.layout).map((s) => ({ ...s, apps: s.rows.flatMap((r) => r.map((id, i) => ({ ...byId[id], first: !i }))) }));
-    return { sections, total, dark };
+    return { sections, total, dark, given: [...new Set(known.map((a) => a.section))] };
   }
 
   // ---------- Apps: which tile goes where (Gary, 29/12/26: "a grid that i can rearrange") ----------
@@ -879,6 +880,28 @@
     if (back) return s ? moveToPlace(lay, id, s - 1, size(s - 1)) : null;
     return lay[s + 1] ? moveToPlace(lay, id, s + 1, 0) : null;
   }
+  // ---------- Apps: sections of his own (Gary, 29/12/26: "let me add new sections myself") ----------
+  const SECTIONS_MOST = 12, NAME_MOST = 40; // as board.apps_layout_ok has it
+  const sectionName = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  // Why section at can't have this name, in plain words, or '' when it can. at is -1 for a new one.
+  function nameTrouble(lay, at, v) {
+    const name = sectionName(v), same = (s, i) => i !== at && sectionName(s.name).toLowerCase() === name.toLowerCase();
+    if (at < 0 && lay.length >= SECTIONS_MOST) return `${SECTIONS_MOST} sections is the most the board keeps.`;
+    if (!name) return 'Type a name first.';
+    if (name.length > NAME_MOST) return `That name is too long: ${NAME_MOST} characters is the most.`;
+    const taken = lay.find(same);
+    return taken ? `There is already a section called ${taken.name}.` : '';
+  }
+  // A new section goes to the end, as many across as the one above it, so the grid goes on as it was.
+  const addSection = (lay, v) => [...copy(lay), { name: sectionName(v), across: lay.length ? lay[lay.length - 1].across : ACROSS[0], rows: [] }];
+  const renameSection = (lay, at, v) => copy(lay).map((s, i) => (i === at ? { ...s, name: sectionName(v) } : s));
+  // Only an empty one goes, so no tile can go with it.
+  const removeSection = (lay, at) => copy(lay).filter((s, i) => i !== at || s.rows.flat().length);
+  function moveSection(lay, at, by) {
+    const out = copy(lay);
+    if (out[at] && out[at + by]) out.splice(at + by, 0, ...out.splice(at, 1));
+    return out;
+  }
   const sameLayout = (a, b) => JSON.stringify(a.map((s) => [s.name, s.across, s.rows])) === JSON.stringify(b.map((s) => [s.name, s.across, s.rows]));
 
   // A bare name signs in as that person's aichat login, as aichat does: gary -> garyaichat@travelboard.local.
@@ -900,6 +923,7 @@
     sideOf, relayView, relayFind,
     LINE_OLD, appsView, rigLink, onWindows,
     ACROSS, across, layoutOf, whereIs, moveTo, moveToPlace, moveByKey, setAcross, tidy, sameLayout,
+    SECTIONS_MOST, NAME_MOST, nameTrouble, addSection, renameSection, removeSection, moveSection,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

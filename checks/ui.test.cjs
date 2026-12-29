@@ -1218,6 +1218,101 @@ test('Arrange: in a row, 4, 5 or 6, as he says; signing out ends it', () => page
   assert.equal(d.body.classList.contains('arranging'), false);
 }));
 
+test('Arrange: he adds a section, puts a tile in it, and it is there after Done', () => {
+  const data = fifteen();
+  return page({ signedIn: true, data }, async ({ d, calls }) => {
+    const heads = () => [...d.querySelectorAll('#a-list h2')].map(text), $ = (id) => d.getElementById(id);
+    const type = (v) => { $('sec-input').value = v; $('sec-input').dispatchEvent(new d.defaultView.Event('input', { bubbles: true })); };
+    const press = (k) => $('sec-input').dispatchEvent(new d.defaultView.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    d.defaultView.Element.prototype.scrollIntoView = () => {};
+    $('a-arrange').click();
+    // the board's own two keep their names, since a new app goes by them
+    assert.equal(d.querySelectorAll('[id^=sec-name], [id^=sec-off]').length, 0);
+    $('a-add').click();
+    assert.equal(d.activeElement.id, 'sec-input');
+    assert.equal($('a-add').disabled, true);
+    press('Enter');
+    assert.equal(text($('sec-err')), 'Type a name first.');
+    type('APPS');
+    assert.equal($('sec-err').hidden, true);
+    $('sec-keep').click();
+    assert.equal(text($('sec-err')), 'There is already a section called apps.');
+    // what he typed stays while he moves a tile
+    type('<i>Tols</i>');
+    key(d, 'apps-0', 'ArrowRight');
+    assert.equal($('sec-input').value, '<i>Tols</i>');
+    press('Enter');
+    assert.deepEqual(heads(), ['lists', 'apps', '<i>Tols</i>']); // text, never markup
+    assert.equal(d.querySelector('#a-list i'), null);
+    assert.match(text(d.querySelectorAll('.grp')[2]), /Shows once it has a tile/);
+    assert.equal(text($('a-say')), 'Section <i>Tols</i> added. Drag tiles into it.');
+    // the way back from a typing mistake
+    $('sec-name-2').click();
+    type('Tools');
+    press('Escape');
+    assert.deepEqual(heads()[2], '<i>Tols</i>');
+    $('sec-name-2').click();
+    type('Tools');
+    press('Enter');
+    assert.deepEqual(heads(), ['lists', 'apps', 'Tools']);
+    assert.ok($('sec-off-2'));
+    key(d, 'apps-8', 'ArrowDown');
+    assert.equal($('sec-off-2'), null); // it has a tile now
+    $('sec-up-2').click();
+    $('sec-up-1').click();
+    assert.deepEqual(heads(), ['Tools', 'lists', 'apps']);
+    assert.equal(d.activeElement.id, 'sec-down-0');
+    assert.ok(!calls.rpc.includes('board_apps_arrange'));
+    $('a-done').click();
+    await settle();
+    assert.deepEqual(heads(), ['Tools', 'lists', 'apps']);
+    assert.deepEqual(data.apps.layout.map((s) => Object.keys(s).sort().join()), Array(3).fill('across,name,rows'));
+    assert.deepEqual(data.apps.layout[0], { name: 'Tools', across: 5, rows: [['apps-8']] });
+    // still his to rename the next time
+    $('a-arrange').click();
+    assert.ok($('sec-name-0') && !$('sec-name-1'));
+  });
+});
+
+test('Arrange: Done takes a name still in its box, stops at one it can\'t use, and Cancel forgets a section', () => {
+  const data = fifteen();
+  return page({ signedIn: true, data }, async ({ d, calls }) => {
+    const $ = (id) => d.getElementById(id);
+    const type = (v) => { $('sec-input').value = v; $('sec-input').dispatchEvent(new d.defaultView.Event('input', { bubbles: true })); };
+    d.defaultView.Element.prototype.scrollIntoView = () => {};
+    $('a-arrange').click();
+    $('a-add').click();
+    type('Gone');
+    $('sec-keep').click();
+    $('a-cancel').click();
+    $('a-arrange').click();
+    assert.equal(d.querySelectorAll('.grp').length, 2);
+    $('a-add').click();
+    type('lists');
+    $('a-done').click();
+    await settle();
+    assert.match(text($('sec-err')), /already a section called lists/);
+    assert.equal($('a-bar').hidden, false);
+    assert.ok(!calls.rpc.includes('board_apps_arrange'));
+    type('Tools');
+    $('a-done').click();
+    await settle();
+    assert.deepEqual(data.apps.layout.map((s) => s.name), ['lists', 'apps', 'Tools']);
+    // empty: kept, not shown, and there to fill or remove the next time
+    assert.equal(d.querySelectorAll('.grp').length, 2);
+    $('a-arrange').click();
+    assert.equal(d.querySelectorAll('.grp').length, 3);
+    $('sec-off-2').click();
+    assert.equal(d.querySelectorAll('.grp').length, 2);
+    // an empty box is no reason to stay
+    $('a-add').click();
+    $('a-done').click();
+    await settle();
+    assert.equal($('a-bar').hidden, true);
+    assert.equal(data.apps.layout.length, 2);
+  });
+});
+
 test('a reload stays on the tab in use; it is kept for this window only', async () => {
   const data = sampleData(Date.now());
   await page({ signedIn: true, data }, async ({ d, w }) => {
