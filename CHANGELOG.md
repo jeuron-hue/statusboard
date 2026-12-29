@@ -2,6 +2,17 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.18.0, 29/12/26 2334 hrs, Progress tab
+- Each live card on the Progress tab has a Drop button. It tells whoever posts the card to drop that notice, and they read it at their next scan.
+- A dropped notice moves to a section of its own, Dropped, under the cards that need you and the ones on track. It is switched off there, and no longer counts in Needs you, Blocked, Next date or the tab's number.
+- Undo shows for 20 seconds after a drop. Later on, Put back in the Dropped section does the same.
+- The Dropped section says whether the notice has been seen yet, by whom and when. A notice stays there for 7 days, and longer while nobody has seen it or the card has nothing new.
+- Drop covers the big line of a card. The small text goes along as a copy, so other matters in it are not lost.
+- When the card gets a new line, it is live again. If a card changed since the page read it, or the board does not answer, nothing is dropped and the card says so.
+- A tile on the Apps tab that shows a Progress card says "Dropped" instead of calling for you.
+- Database: migration 0015 (a table for the drops, two presses for the page, and two calls for whoever writes the cards). It has to be applied before a drop can be saved. Nothing changes for how cards are written.
+- Tests for dropping, undoing, putting back, a failed press and a read that comes in late.
+
 ## v0.17.1, 29/12/26 2314 hrs, control room look
 - The sign-in panel no longer says "SB-00". Its heading is a black name plate beside a switch turned to off, since nobody is signed in there.
 - The "SB" line above the title is gone. The date and time are now a panel clock on the right, over Sign out, in larger figures.

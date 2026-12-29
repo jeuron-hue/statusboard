@@ -35,6 +35,22 @@ test('progress sort: state, then nearest due, then order', () => {
   assert.equal(v.next.id, 'c');
 });
 
+test('a dropped notice is in no list or count but Dropped, until its card has other words', () => {
+  const drop = (id, over) => ({ id, words: 'w' + id, at: iso(-id), put_back: false, on_card: true, seen_by: null, seen_at: null, ...over });
+  const card = (id, state, drops) => ({ id, name: id, state, next: 'n', due: '2026-12-20', updated_at: iso(-1), drops });
+  const v = L.progressView([
+    card('a', 'needs_you', [drop(3)]), card('b', 'blocked', [drop(1)]), card('c', 'idle', [drop(2)]),
+    card('d', 'needs_you', [drop(4, { on_card: false, seen_by: 'x', seen_at: iso(0) })]),
+    card('e', 'on_track', [drop(5, { put_back: true })]), card('f', 'on_track', [drop(6, { put_back: true, on_card: false })]),
+    card('g', 'on_track', undefined), card('h', 'on_track', [null, { id: 'x' }]),
+  ], NOW);
+  assert.deepEqual(v.live.map((r) => r.id), ['d', 'e', 'f', 'g', 'h']);
+  assert.deepEqual([v.needs.map((r) => r.id), v.blocked, v.idle, v.next.id], [['d'], [], [], 'd']);
+  // newest first; one put back is listed only while the card lacks its words
+  assert.deepEqual(v.dropped.map((x) => x.area.id), ['b', 'c', 'a', 'd', 'f']);
+  assert.equal(v.count, 8);
+});
+
 test('stale after 2 days, never for idle', () => {
   const old = L.cleanArea({ id: 'x', state: 'on_track', updated_at: iso(-49) });
   const fresh = L.cleanArea({ id: 'y', state: 'on_track', updated_at: iso(-47) });
