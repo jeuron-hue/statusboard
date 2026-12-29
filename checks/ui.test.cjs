@@ -993,6 +993,7 @@ function sampleApps(now) {
       { id: 'trips', name: 'Test trips', section: 'Every day', link: 'https://example.test/trips/', live: 'travel', line: 'Two test steps wait. Start with the first.', version: 'v1.2.3', to_test: true, by: 'Test project', at: iso(-30) },
       { id: 'photo', name: 'Test photo', section: 'Tools', link: 'https://example.test/photo/', line: 'Old words.', to_test: true, by: 'Test project', at: iso(-24 * 31) },
       { id: 'plan', name: 'Test plan', section: 'Tools', link: null, no_link: 'Not built yet' },
+      { id: 'page', name: 'Test page', section: 'Tools', link: 'https://example.test/page/', line: 'Opens the test page.', to_test: false, by: 'Test project', at: iso(-24 * 90) },
       { id: 'hunt', name: 'Test hunt', section: 'Tools', link: 'javascript:alert(1)', card: 'jobhunt' },
     ],
   };
@@ -1007,7 +1008,7 @@ test('Apps tab: first, open on start, a tile for each app with its status and a 
     assert.equal(d.getElementById('panel-apps').hidden, false);
     assert.equal(d.getElementById('panel-progress').hidden, true);
     assert.deepEqual([...d.querySelectorAll('#a-list h2')].map(text), ['Every day', 'Tools']);
-    const [list, trips, photo, plan, hunt] = tiles(d);
+    const [list, trips, photo, plan, page, hunt] = tiles(d);
     assert.match(text(list), /^Test list 2 to buy 2 things left to buy, 1 on the Shared list\. Newest: test apples and <b>test<\/b> soap\. 3 in the basket\. Last change /);
     assert.equal(list.querySelector('b'), null);
     const a = list.querySelector('a.push');
@@ -1025,10 +1026,14 @@ test('Apps tab: first, open on start, a tile for each app with its status and a 
     // nothing to open: no link, an empty slot
     assert.equal(plan.querySelector('a'), null);
     assert.match(text(plan), /No status written yet\. Not built yet$/);
+    // only says what it opens: lit however old, with no writer, date or empty line under it
+    assert.equal(text(page), 'Test page Ready Opens the test page. Open');
+    assert.equal(page.className, 'app');
+    assert.equal(page.querySelector('small'), null);
     // an address that is not https is never a link, and a card gives its next line
     assert.equal(hunt.querySelector('a'), null);
     assert.match(text(hunt), /Needs you Reply to recruiter Progress card, /);
-    assert.match(text(d.getElementById('a-fresh')), /2 of 5 with no fresh status/);
+    assert.match(text(d.getElementById('a-fresh')), /2 of 6 with no fresh status/);
   });
 });
 
@@ -1070,9 +1075,9 @@ test('Apps tab: a later failed read keeps the tiles and their links, all dark', 
     w.supabase.createClient().rpc = async () => ({ data: null, error: { message: 'network' } });
     d.querySelector('#a-fresh button').click();
     await settle();
-    assert.equal(tiles(d).length, 5);
+    assert.equal(tiles(d).length, 6);
     assert.ok(tiles(d).every((t) => t.classList.contains('off')));
-    assert.equal(d.querySelectorAll('#a-list a.push').length, 3);
+    assert.equal(d.querySelectorAll('#a-list a.push').length, 4);
     assert.match(text(d.getElementById('a-err')), /Showing what was read at/);
   });
 });

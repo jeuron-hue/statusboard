@@ -44,9 +44,11 @@
 // are the line its own project wrote, then a sentence made here from the app's own figures, the
 // morning's news or its Progress card. Each line says when it is from. A line is dark, never calm,
 // when its read failed or it is old: a written one after 30 days, a card by the Progress rule, news
-// from before today. The tile's lamp is the most pressing of its lit lines; with none lit it is out.
+// from before today. A written line with no version and no waiting test only says what the tile opens:
+// it does not age and shows no writer or date. The word Tested is never used, since nobody told us of
+// a test. The tile's lamp is the most pressing of its lit lines; with none lit it is out.
 // A tile may have a second address, for the rig itself: a Windows computer opens that one, all else
-// the first. Its line says who has the rig's card, by the Rig tab's own rules.
+// the first. A line can also say who has the rig's card, by the Rig tab's own rules.
 (function (root) {
   'use strict';
   const HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR;
@@ -679,9 +681,12 @@
   function writtenLine(a, now, cut) {
     const text = str(a.line, 200), at = t(a.at);
     if (!text) return null;
+    const test = a.to_test === true, version = str(a.version, 20);
+    const lamp = test ? 'wait' : 'ok', word = test ? 'To test' : 'Ready';
+    if (!test && !version) return { text, meta: '', old: false, off: cut, lamp, word };
     const old = !(now - at <= LINE_OLD);
-    const meta = [str(a.version, 20), str(a.by, 40), Number.isFinite(at) ? dt(at) : ''].filter(Boolean).join(', ');
-    return { text, meta: meta + (old ? '. May be out of date' : ''), old, off: old || cut, lamp: a.to_test === true ? 'wait' : 'ok', word: a.to_test === true ? 'To test' : 'Tested' };
+    const meta = [version, str(a.by, 40), Number.isFinite(at) ? dt(at) : ''].filter(Boolean).join(', ');
+    return { text, meta: meta + (old ? '. May be out of date' : ''), old, off: old || cut, lamp, word };
   }
   function liveLine(kind, d, cut) {
     if (!d || typeof d !== 'object' || d.failed) return NOT_READ;
