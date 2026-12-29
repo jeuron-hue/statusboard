@@ -1,13 +1,15 @@
 // statusboard app: sign-in, reading the board, drawing the five tabs.
-// Reads only through the board_* functions in Supabase (schema board, travelboard project).
+// Reads only through the board_* functions in Supabase (schema board, travelboard project). It
+// writes one thing, through board_apps_arrange: the order Gary gives the tiles of the Apps tab.
 // The key below is the project's publishable key: it identifies the project and grants
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.15.0';
+  const APP_VERSION = '0.16.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
+  const SAVE_MS = 20e3; // no answer to a save by then counts as not saved
   const L = window.SBLogic;
   const $ = (id) => document.getElementById(id);
 
@@ -56,9 +58,10 @@
   // ---------- Apps tab ----------
   // One tile for each of Gary's apps, lists and pages. The addresses come from the board, not from
   // this file. The button's link covers the whole tile, so a press anywhere opens the app.
-  // Each section says how many tiles go across on a wide screen (x4, x5 or x6), for the style sheet.
+  // Each section says how many tiles go across on a wide screen (x4, x5 or x6), for the style sheet,
+  // and a tile that starts a row there is marked .first.
   function appTile(a) {
-    const tile = el('article', 'app' + (a.lamp === 'off' ? ' off' : ''));
+    const tile = el('article', 'app' + (a.lamp === 'off' ? ' off' : '') + (a.first ? ' first' : ''));
     const name = el('h3', 'name', a.name);
     name.id = 'app-' + a.id;
     const win = el('div', 'win');
@@ -74,22 +77,285 @@
     } else push = el('span', 'push none', a.noLink);
     return add(tile, add(el('div', 'top'), name, el('span', 'chip t-' + a.lamp, a.word)), win, push);
   }
+  const viewApps = () => L.appsView(appsData, progressRows, newsData, cut, Date.now(), { rig: rigData, rigAt, windows: L.onWindows(navigator.userAgent) });
   function drawApps() {
-    const v = L.appsView(appsData, progressRows, newsData, cut, Date.now(), { rig: rigData, rigAt, windows: L.onWindows(navigator.userAgent) });
+    if (arr) return; // he is moving tiles: a refresh waits until he is done
+    const v = viewApps();
     const fresh = clear($('a-fresh'));
-    if (Number.isFinite(appsAt)) fresh.append(`Checked ${L.hstr(appsAt)} hrs.${v.dark ? ` ${v.dark} of ${v.total} with no fresh status.` : ''}`);
+    if (Number.isFinite(appsAt)) fresh.append(`${orderSaved ? 'Order saved. ' : ''}Checked ${L.hstr(appsAt)} hrs.${v.dark ? ` ${v.dark} of ${v.total} with no fresh status.` : ''}`);
+    if (v.total && !cut.apps) {
+      const b = el('button', null, 'Arrange');
+      b.type = 'button'; b.id = 'a-arrange';
+      b.addEventListener('click', startArranging);
+      add(fresh, b);
+    }
     add(fresh, refreshButton());
     const box = $('a-list');
     const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
     clear(box);
     if (!v.total) add(box, el('p', 'empty', appsData ? 'No apps on the board yet.' : cut.apps ? '' : 'Loading.'));
-    v.sections.forEach((s) => {
+    v.sections.filter((s) => s.apps.length).forEach((s) => {
       const set = el('div', 'set');
       s.apps.forEach((a) => add(set, appTile(a)));
-      add(box, add(el('div', 'grp x' + L.across(s.apps.length)), el('h2', null, s.name), set));
+      add(box, add(el('div', 'grp x' + s.across), el('h2', null, s.name), set));
     });
     if (focused && $(focused)) $(focused).focus();
   }
+
+  // ---------- Apps tab: arranging the tiles ----------
+  // Arrange turns the tab into a grid of cells, all of one height, with a small plate in each: the
+  // tile's name and a grip, no words and no link, so nothing opens by accident. A plate goes where he
+  // drops it and snaps into the cell; the others make room. Done saves the order on his account,
+  // Cancel forgets it. The rules for what goes where are in L (moveTo and the rest).
+  // arr holds the whole of it while it lasts, and nothing on the page changes the order until Done:
+  //   lay the order as it stands, was the order at the start, names each tile's name,
+  //   saving true while the board is asked to keep it, drag the plate in his hand.
+  let arr = null, orderSaved = false, arranged = 0;
+  const WIDE = window.matchMedia ? window.matchMedia('(min-width:1260px)') : { matches: false };
+  const calm = () => !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // How many go across on a screen that takes no notice of rows, as the style sheet has it.
+  const flowCols = () => (window.innerWidth >= 900 ? 3 : window.innerWidth >= 600 ? 2 : 1);
+
+  function startArranging() {
+    const v = viewApps();
+    const lay = v.sections.map((s) => ({ name: s.name, across: s.across, rows: s.rows }));
+    arr = { lay, was: lay, names: Object.fromEntries(v.sections.flatMap((s) => s.apps.map((a) => [a.id, a.name]))), saving: false, drag: null };
+    orderSaved = false;
+    document.body.classList.add('arranging');
+    $('a-fresh').querySelectorAll('button').forEach((b) => b.remove());
+    $('a-bar').hidden = false;
+    say('');
+    showErr('a-bar-err', '');
+    drawArranging();
+    $('a-done').focus({ preventScroll: true });
+  }
+  function stopArranging() {
+    if (!arr) return;
+    dropDrag();
+    arr = null;
+    document.body.classList.remove('arranging');
+    $('a-bar').hidden = true;
+  }
+  const say = (words) => { $('a-say').textContent = words; };
+  function placeText(id) {
+    const at = L.whereIs(arr.lay, id), s = arr.lay[at.s];
+    return WIDE.matches ? `${s.name}, row ${at.r + 1}, place ${at.c + 1}` : `${s.name}, place ${at.i + 1} of ${s.rows.flat().length}`;
+  }
+  function plate(id) {
+    const p = el('article', 'app plate');
+    p.dataset.id = id;
+    const grip = el('button', 'grip');
+    grip.type = 'button'; grip.id = 'grip-' + id; grip.disabled = arr.saving;
+    grip.setAttribute('aria-label', `Move ${arr.names[id]}. ${placeText(id)}. Use the arrow keys.`);
+    return add(p, el('h3', 'name', arr.names[id]), grip);
+  }
+  // The grid. Every section has cells for a row more than it uses, or one cell more on a narrow
+  // screen, so there is always room for another plate and the grid stays put while one is moved.
+  function drawArranging() {
+    const box = clear($('a-list'));
+    arr.lay.forEach((s, at) => {
+      const grp = el('div', 'grp x' + s.across), head = add(el('div', 'ahead'), el('h2', null, s.name)), set = el('div', 'set cells');
+      const pickK = el('div', 'ks');
+      pickK.setAttribute('role', 'group');
+      pickK.setAttribute('aria-label', `${s.name}: tiles in a row`);
+      add(pickK, el('span', null, 'In a row'));
+      L.ACROSS.forEach((k) => {
+        const b = el('button', null, String(k));
+        b.type = 'button'; b.id = `k-${at}-${k}`; b.disabled = arr.saving;
+        b.setAttribute('aria-pressed', String(k === s.across));
+        b.addEventListener('click', () => { arr.lay = L.setAcross(arr.lay, at, k); changed(b.id); });
+        add(pickK, b);
+      });
+      const n = WIDE.matches ? (s.rows.length + 1) * s.across : s.rows.flat().length + 1;
+      for (let i = 0; i < n; i++) {
+        const c = el('div', 'cell');
+        Object.assign(c.dataset, WIDE.matches ? { s: at, r: Math.floor(i / s.across), c: i % s.across } : { s: at, i });
+        add(set, c);
+      }
+      add(box, add(grp, add(head, pickK), set));
+    });
+    const plates = {};
+    arr.lay.forEach((s) => s.rows.flat().forEach((id) => { plates[id] = plate(id); }));
+    fill(arr.lay, plates);
+    arr.plates = plates;
+    const dirty = !L.sameLayout(arr.lay, arr.was);
+    $('a-done').disabled = $('a-cancel').disabled = arr.saving;
+    $('a-done').textContent = arr.saving ? 'Saving' : 'Done';
+    $('a-hint').textContent = arr.saving ? 'Saving the order.' : dirty ? 'Not saved yet. Press Done to keep this order.' : 'Drag a tile by its grip. It snaps into place.';
+  }
+  // Puts every plate in its cell. The one in his hand stays out: its cell is lit instead.
+  function fill(lay, plates, held) {
+    const cells = [...$('a-list').querySelectorAll('.cell')];
+    const cellAt = {};
+    cells.forEach((c) => { cellAt[WIDE.matches ? `${c.dataset.s}/${c.dataset.r}/${c.dataset.c}` : `${c.dataset.s}/${c.dataset.i}`] = c; c.classList.remove('here'); });
+    lay.forEach((s, si) => {
+      let i = 0;
+      s.rows.forEach((row, r) => row.forEach((id, c) => {
+        const cell = cellAt[WIDE.matches ? `${si}/${r}/${c}` : `${si}/${i}`];
+        i++;
+        if (!cell) return;
+        if (id === held) cell.classList.add('here');
+        else if (plates[id].parentNode !== cell) add(cell, plates[id]);
+      }));
+    });
+  }
+  // The same, with the plates that had to make room sliding to their new cells.
+  function slide(lay, held) {
+    const ids = Object.keys(arr.plates).filter((id) => id !== held);
+    const before = ids.map((id) => arr.plates[id].getBoundingClientRect());
+    fill(lay, arr.plates, held);
+    if (calm()) return;
+    ids.forEach((id, i) => {
+      const p = arr.plates[id], now = p.getBoundingClientRect(), x = before[i].left - now.left, y = before[i].top - now.top;
+      if ((x || y) && p.animate) p.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: 130, easing: 'ease-out' });
+    });
+  }
+  // After every move: draw the grid afresh, keep the focus, and say where the tile went.
+  function changed(focus, id) {
+    arr.lay = L.tidy(arr.lay);
+    showErr('a-bar-err', '');
+    drawArranging();
+    if (id) say(`${arr.names[id]}: ${placeText(id)}.`);
+    if ($(focus)) $(focus).focus({ preventScroll: !!id });
+  }
+
+  // One pointer for mouse, pen and finger. A mouse can take the plate anywhere; a finger only by the
+  // grip, so that a swipe over the plates still scrolls the page. The plate he takes stays in the page
+  // unseen, and a copy follows his hand, since a touch dies with the element it began on.
+  $('a-list').addEventListener('pointerdown', (e) => {
+    if (!arr || arr.saving || arr.drag || !e.isPrimary || e.button) return;
+    const p = e.target.closest('.plate');
+    if (!p || (e.pointerType !== 'mouse' && !e.target.closest('.grip'))) return;
+    arr.drag = { id: p.dataset.id, pointer: e.pointerId, plate: p, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, lift: null, to: arr.lay, frame: 0 };
+    try { $('a-list').setPointerCapture(e.pointerId); } catch (err) { /* the pointer is already gone */ }
+    if (e.pointerType === 'mouse') e.preventDefault();
+  });
+  function lift(d) {
+    const r = d.plate.getBoundingClientRect();
+    d.dx = d.x0 - r.left; d.dy = d.y0 - r.top;
+    d.lift = d.plate.cloneNode(true);
+    d.lift.classList.add('lift');
+    d.lift.setAttribute('aria-hidden', 'true');
+    d.lift.querySelector('.grip').removeAttribute('id');
+    d.lift.style.width = r.width + 'px';
+    d.lift.style.height = r.height + 'px';
+    add(document.body, d.lift);
+    d.plate.classList.add('held');
+    slide(d.to, d.id);
+    let last = performance.now();
+    const step = (t) => { creep(d, Math.min(100, t - last) / 1000); last = t; d.frame = requestAnimationFrame(step); };
+    d.frame = requestAnimationFrame(step);
+  }
+  // Near the top or bottom of the window the page scrolls by itself, faster nearer the edge: 200 to
+  // 900 px a second, whatever the screen's own rate.
+  function creep(d, seconds) {
+    const top = $('tab-apps').getBoundingClientRect().bottom + 30, bottom = $('a-bar').getBoundingClientRect().top - 30;
+    const by = d.y < top ? d.y - top : d.y > bottom ? d.y - bottom : 0;
+    if (!by) { d.carry = 0; return; }
+    const at = window.scrollY;
+    // whole pixels only: a fast screen asks for less than one at a time, so the rest is kept for later
+    d.carry = (d.carry || 0) + Math.sign(by) * Math.min(900, 200 + 12 * Math.abs(by)) * Math.max(0, seconds);
+    const whole = Math.trunc(d.carry);
+    d.carry -= whole;
+    window.scrollTo(0, at + whole);
+    if (window.scrollY !== at) aim(d);
+  }
+  // The cell nearest to his hand, going by the grid and never by where the plates are at the moment.
+  // With one tile across, the plate in his hand only goes up and down.
+  function aim(d) {
+    d.lift.style.transform = `translate(${(WIDE.matches || flowCols() > 1 ? d.x : d.x0) - d.dx}px,${d.y - d.dy}px)`;
+    let best = null, least = Infinity;
+    $('a-list').querySelectorAll('.cell').forEach((c) => {
+      const r = c.getBoundingClientRect();
+      const far = Math.hypot(Math.max(r.left - d.x, 0, d.x - r.right), Math.max(r.top - d.y, 0, d.y - r.bottom));
+      if (far < least) { least = far; best = c; }
+    });
+    if (!best || best === d.cell) return;
+    d.cell = best;
+    const { s, r, c, i } = best.dataset;
+    const to = WIDE.matches ? L.moveTo(arr.lay, d.id, +s, +r, +c) : L.moveToPlace(arr.lay, d.id, +s, +i);
+    if (L.sameLayout(to, d.to)) return;
+    d.to = to;
+    slide(to, d.id);
+  }
+  function dropDrag() {
+    const d = arr && arr.drag;
+    if (!d) return null;
+    arr.drag = null;
+    if (d.frame) cancelAnimationFrame(d.frame);
+    if (d.lift) d.lift.remove();
+    try { $('a-list').releasePointerCapture(d.pointer); } catch (e) { /* already let go */ }
+    return d;
+  }
+  $('a-list').addEventListener('pointermove', (e) => {
+    const d = arr && arr.drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    d.x = e.clientX; d.y = e.clientY;
+    if (!d.lift) {
+      if (Math.hypot(d.x - d.x0, d.y - d.y0) < 4) return;
+      lift(d);
+    }
+    aim(d);
+  });
+  // The drop, or a drag broken off (Escape, a call coming in, a second window size): then it goes back.
+  function endDrag(keep) {
+    const d = dropDrag();
+    if (!d || !d.lift) return;
+    const from = d.lift.style.transform;
+    if (keep) arr.lay = d.to;
+    changed('grip-' + d.id, d.id);
+    const p = arr.plates[d.id], r = p.getBoundingClientRect(), m = /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\)/.exec(from);
+    if (m && p.animate && !calm()) p.animate([{ transform: `translate(${m[1] - r.left}px,${m[2] - r.top}px)` }, { transform: 'none' }], { duration: 130, easing: 'ease-out' });
+  }
+  $('a-list').addEventListener('pointerup', (e) => { if (arr && arr.drag && e.pointerId === arr.drag.pointer) endDrag(true); });
+  $('a-list').addEventListener('pointercancel', (e) => { if (arr && arr.drag && e.pointerId === arr.drag.pointer) endDrag(false); });
+  $('a-list').addEventListener('contextmenu', (e) => { if (arr && e.target.closest('.plate')) e.preventDefault(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && arr && arr.drag) endDrag(false); });
+  $('a-list').addEventListener('keydown', (e) => {
+    const grip = arr && !arr.saving && !arr.drag && /^Arrow/.test(e.key) && e.target.closest('.grip');
+    if (!grip) return;
+    e.preventDefault();
+    const id = grip.closest('.plate').dataset.id, lay = L.moveByKey(arr.lay, id, e.key, WIDE.matches ? 0 : flowCols());
+    if (!lay) { say(`${arr.names[id]} can't go further that way.`); return; }
+    arr.lay = lay;
+    changed(grip.id, id);
+    $(grip.id).scrollIntoView({ block: 'nearest' });
+  });
+  // Turning the phone or changing the window: the grid is another one now.
+  if (WIDE.addEventListener) WIDE.addEventListener('change', () => { if (arr) { endDrag(false); drawArranging(); } });
+  window.addEventListener('beforeunload', (e) => { if (arr && !L.sameLayout(arr.lay, arr.was)) e.preventDefault(); });
+
+  $('a-cancel').addEventListener('click', () => { stopArranging(); drawApps(); if ($('a-arrange')) $('a-arrange').focus(); });
+  // Only the board's own answer counts as saved. Until then the grid stays open with his order in it.
+  $('a-done').addEventListener('click', async () => {
+    if (!arr || arr.saving) return;
+    endDrag(true);
+    const mine = arr;
+    if (!L.sameLayout(mine.lay, mine.was)) {
+      mine.saving = true;
+      showErr('a-bar-err', '');
+      drawArranging();
+      let kept = null, late;
+      try {
+        kept = await Promise.race([rpc('board_apps_arrange', { p_layout: mine.lay }), new Promise((_, no) => { late = setTimeout(() => no(new Error('no answer')), SAVE_MS); })]);
+        if (!Array.isArray(kept) || !L.sameLayout(kept, mine.lay)) throw new Error('not kept');
+      } catch (e) {
+        if (arr !== mine) return; // signed out meanwhile
+        if (notAllowed(e)) { await refused(); return; }
+        mine.saving = false;
+        drawArranging();
+        showErr('a-bar-err', 'Not saved. Your order is still here: press Done to try again.');
+        return;
+      } finally { clearTimeout(late); }
+      if (arr !== mine) return;
+      arranged++; // a read that set out before this has the old order in it
+      appsData = { ...appsData, layout: kept };
+      orderSaved = true;
+    }
+    stopArranging();
+    drawApps();
+    if ($('a-arrange')) $('a-arrange').focus();
+  });
 
   // ---------- Progress tab ----------
   function drawProgress() {
@@ -573,8 +839,8 @@
     const now = Date.now();
     $('stamp').textContent = `SB · ${L.dstr(now)} · ${L.hstr(now)} hrs`;
   }
-  async function rpc(name) {
-    const { data, error } = await sb.rpc(name);
+  async function rpc(name, args) {
+    const { data, error } = await sb.rpc(name, args);
     if (error) throw error;
     return data;
   }
@@ -584,6 +850,7 @@
     if (busy) return;
     busy = true;
     stamp();
+    const before = arranged;
     try {
       const [p, r, n, y, a] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay'), rpc('board_apps')]);
       if ([p, r, n].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
@@ -594,7 +861,12 @@
       else showErr('r-err', `Could not reach the board.${Number.isFinite(rigAt) ? ` Showing what was read at ${L.hstr(rigAt)} hrs.` : ''}`);
       if (n.status === 'fulfilled') { newsData = n.value || {}; newsAt = Date.now(); showErr('n-err', ''); }
       else showErr('n-err', `Could not reach the board.${Number.isFinite(newsAt) ? ` Showing what was read at ${L.hstr(newsAt)} hrs.` : ''}`);
-      if (a.status === 'fulfilled') { appsData = a.value || {}; appsAt = Date.now(); showErr('a-err', ''); }
+      if (a.status === 'fulfilled') {
+        const read = a.value || {};
+        appsData = before === arranged ? read : { ...read, layout: appsData.layout };
+        orderSaved = orderSaved && before !== arranged;
+        appsAt = Date.now(); showErr('a-err', '');
+      }
       else showErr('a-err', `Could not read the list of apps.${Number.isFinite(appsAt) ? ` Showing what was read at ${L.hstr(appsAt)} hrs.` : ''}`);
       // The relay's tables belong to another app: a fault there shows on its own tab and never signs anyone out.
       if (y.status === 'fulfilled') { relayData = y.value || {}; relayAt = Date.now(); showErr('y-err', ''); }
@@ -643,6 +915,8 @@
   // ---------- sign-in ----------
   function signedOutView(msg) {
     stopPolling();
+    stopArranging();
+    orderSaved = false;
     Object.keys(cut).forEach((t) => { delete cut[t]; });
     appsData = null; appsAt = NaN; progressRows = null; rigData = null; newsData = null; relayData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN; relayAt = NaN;
     $('y-find').value = '';

@@ -626,7 +626,7 @@ test('Apps: the rig address opens on Windows only, and only localhost may be htt
 
 test('Apps: sections keep the board\'s order, a kind this version does not know stays dark, no list is empty', () => {
   const v = L.appsView({ apps: [{ id: 'a', section: 'Two' }, { id: 'b', section: 'One', live: 'constructor' }, { id: 'c', section: 'Two' }, null] }, null, null, {}, NOW);
-  assert.deepEqual(v.sections.map((s) => [s.name, s.apps.map((x) => x.name)]), [['Two', ['a', 'c']], ['One', ['b']]]);
+  assert.deepEqual(v.sections.map((s) => [s.name, s.across, s.rows, s.apps.map((x) => [x.name, x.first])]), [['Two', 4, [['a', 'c']], [['a', true], ['c', false]]], ['One', 4, [['b']], [['b', true]]]]);
   assert.deepEqual([v.total, v.dark], [3, 3]);
   assert.deepEqual(L.appsView(null, null, null, {}, NOW), { sections: [], total: 0, dark: 0 });
 });
@@ -715,4 +715,103 @@ test('project plates: solid, readable by day and dark and on the Baton screen, a
 
 test('Apps tab: tiles in a row are the fewest rows, then the widest tiles', () => {
   assert.deepEqual([1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(L.across), [4, 4, 5, 6, 4, 4, 5, 5, 6, 6, 5]);
+});
+
+// ---------- Apps tab: his own order ----------
+const board = (o) => Object.entries(o).flatMap(([section, ids]) => ids.split('').map((id) => ({ id, section })));
+const lay = (...secs) => secs.map(([name, across, ...rows]) => ({ name, across, rows: rows.map((r) => r.split('')) }));
+const seen = (l) => l.map((s) => [s.name, s.across, ...s.rows.map((r) => r.join(''))]);
+const PAGE = lay(['Lists', 6, 'abcdef'], ['Apps', 5, 'ghijk', 'lmno']);
+
+test('Apps order: the board\'s own until he saves one, then his, on rows he may cut short', () => {
+  const apps = board({ Lists: 'abcdef', Apps: 'ghijklmno' });
+  assert.deepEqual(L.layoutOf(apps, null), PAGE);
+  assert.deepEqual(L.layoutOf(apps, undefined), PAGE);
+  const his = lay(['Apps', 5, 'gh', 'ijk'], ['Lists', 4, 'lmno', 'abcd', 'ef']);
+  assert.deepEqual(L.layoutOf(apps, his), his);
+  // a hand-written section or order in the board does not undo it
+  assert.deepEqual(L.layoutOf(board({ Other: 'onmlkjihgfedcba' }), his), his);
+});
+
+test('Apps order: a new tile shows at the end of its section, a tile that is gone leaves no hole', () => {
+  const his = lay(['Apps', 4, 'ab', 'cdef'], ['Lists', 6, 'g']);
+  assert.deepEqual(seen(L.layoutOf(board({ Lists: 'gx', Apps: 'abcdefy' }), his)), [['Apps', 4, 'ab', 'cdef', 'y'], ['Lists', 6, 'gx']]);
+  assert.deepEqual(seen(L.layoutOf(board({ New: 'vwxyz', Apps: 'bcdef' }), his)), [['Apps', 4, 'b', 'cdef'], ['Lists', 6], ['New', 5, 'vwxyz']]);
+  // a section he emptied stays, so he can put something back in it
+  assert.deepEqual(seen(L.layoutOf(board({ Apps: 'a' }), lay(['Lists', 6], ['Apps', 5, 'a']))), [['Lists', 6], ['Apps', 5, 'a']]);
+});
+
+test('Apps order: a layout that makes no sense never hides a tile or shows one twice', () => {
+  const apps = board({ Apps: 'abcdefg' });
+  for (const bad of [7, 'x', {}, [null], [{}], [{ name: 'Apps' }], [{ name: 'Apps', across: 99, rows: 'abc' }], [{ name: 'Apps', across: 5, rows: [null, 'ab', [null, 7, 'zz', {}]] }],
+    lay(['Apps', 5, 'aab', 'ba'], ['Apps', 5, 'ab']), [{ name: 'Apps', across: 3, rows: ['abcdefg'.split('')] }]]) {
+    const out = L.layoutOf(apps, bad);
+    assert.deepEqual(out.flatMap((s) => s.rows.flat()).sort(), 'abcdefg'.split(''), JSON.stringify(bad));
+    out.forEach((s) => { assert.ok(L.ACROSS.includes(s.across)); s.rows.forEach((r) => assert.ok(r.length && r.length <= s.across)); });
+  }
+});
+
+test('Apps order: a drop on the grid changes the row it leaves and the row it lands in', () => {
+  const drop = (id, s, r, c, from = PAGE) => seen(L.tidy(L.moveTo(from, id, s, r, c)));
+  assert.deepEqual(drop('j', 1, 0, 1), [['Lists', 6, 'abcdef'], ['Apps', 5, 'gjhik', 'lmno']]);
+  assert.deepEqual(drop('g', 1, 0, 3), [['Lists', 6, 'abcdef'], ['Apps', 5, 'hijgk', 'lmno']]);
+  // a full row hands its last tile to the next, and on
+  assert.deepEqual(drop('n', 1, 0, 0), [['Lists', 6, 'abcdef'], ['Apps', 5, 'nghij', 'klmo']]);
+  assert.deepEqual(drop('o', 0, 0, 5), [['Lists', 6, 'abcdeo', 'f'], ['Apps', 5, 'ghijk', 'lmn']]);
+  // the row it left stays short, an empty cell far along snaps to the end of the row, and a row below
+  // the last is a new one
+  assert.deepEqual(drop('g', 1, 1, 4), [['Lists', 6, 'abcdef'], ['Apps', 5, 'hijk', 'lmnog']]);
+  assert.deepEqual(drop('g', 1, 2, 3), [['Lists', 6, 'abcdef'], ['Apps', 5, 'hijk', 'lmno', 'g']]);
+  assert.deepEqual(drop('a', 1, 9, 9, lay(['L', 4, 'a'], ['Apps', 5, 'b'])), [['L', 4], ['Apps', 5, 'b', 'a']]);
+  // back where it was is no change, and the layout it started from is left alone
+  for (const id of 'afgkl') { const at = L.whereIs(PAGE, id); assert.ok(L.sameLayout(L.moveTo(PAGE, id, at.s, at.r, at.c), PAGE)); }
+  assert.deepEqual(seen(PAGE), [['Lists', 6, 'abcdef'], ['Apps', 5, 'ghijk', 'lmno']]);
+  // while he drags, an emptied row keeps its place, so nothing under his hand jumps
+  assert.deepEqual(seen(L.moveTo(lay(['Apps', 5, 'a', 'bc']), 'a', 0, 1, 2)), [['Apps', 5, '', 'bca']]);
+});
+
+test('Apps order: on a phone the tile gets the place he dropped it on, and full rows stay full', () => {
+  const order = (l) => l.map((s) => s.rows.flat().join(''));
+  for (const from of [PAGE, lay(['Lists', 6, 'ab', 'cdef'], ['Apps', 5, 'g', 'hijkl', 'm', 'no'])]) {
+    for (let s = 0; s < 2; s++) for (let i = 0; i <= from[s].rows.flat().length; i++) for (const id of 'abcdefghijklmno') {
+      const out = L.moveToPlace(from, id, s, i), want = order(from).map((o) => o.replace(id, ''));
+      want[s] = want[s].slice(0, i) + id + want[s].slice(i);
+      assert.deepEqual(order(out), want, `${id} to ${s}/${i}`);
+      assert.ok(out.every((x) => x.rows.every((r) => r.length <= x.across)));
+    }
+  }
+  assert.deepEqual(seen(L.moveToPlace(PAGE, 'g', 0, 0)), [['Lists', 6, 'gabcde', 'f'], ['Apps', 5, 'hijkl', 'mno']]);
+  // rows he cut short on the computer are kept: b joins the row of the tile it lands next to
+  assert.deepEqual(seen(L.tidy(L.moveToPlace(lay(['Apps', 5, 'ab', 'cde', 'f']), 'b', 0, 3))), [['Apps', 5, 'a', 'cdbe', 'f']]);
+});
+
+test('Apps order: another number across fills rows that follow on, and keeps rows he cut short', () => {
+  const to = (from, k) => seen(L.setAcross(from, 0, k));
+  assert.deepEqual(to(lay(['Apps', 5, 'abcde', 'fghi']), 6), [['Apps', 6, 'abcdef', 'ghi']]);
+  assert.deepEqual(to(lay(['Apps', 6, 'abcdef', 'ghi']), 4), [['Apps', 4, 'abcd', 'efgh', 'i']]);
+  assert.deepEqual(to(lay(['Apps', 5, 'ab', 'cdefg']), 6), [['Apps', 6, 'ab', 'cdefg']]);
+  assert.deepEqual(to(lay(['Apps', 5, 'ab', 'cdefg']), 4), [['Apps', 4, 'ab', 'cdef', 'g']]);
+  assert.deepEqual(to(lay(['Apps', 5, 'ab']), 7), [['Apps', 5, 'ab']]);
+});
+
+test('Apps order: the arrow keys reach every place on both grids, and stop at the edges', () => {
+  const press = (from, id, cols, ...keys) => keys.reduce((l, k) => (l && L.moveByKey(l, id, 'Arrow' + k, cols) ? L.tidy(L.moveByKey(l, id, 'Arrow' + k, cols)) : null), from);
+  assert.deepEqual(seen(press(PAGE, 'h', 0, 'Right')), [['Lists', 6, 'abcdef'], ['Apps', 5, 'gihjk', 'lmno']]);
+  assert.deepEqual(seen(press(PAGE, 'h', 0, 'Down')), [['Lists', 6, 'abcdef'], ['Apps', 5, 'gijk', 'lhmno']]);
+  assert.deepEqual(seen(press(PAGE, 'h', 0, 'Up')), [['Lists', 6, 'ahbcde', 'f'], ['Apps', 5, 'gijk', 'lmno']]);
+  assert.deepEqual(seen(press(PAGE, 'l', 0, 'Left')), [['Lists', 6, 'abcdef'], ['Apps', 5, 'ghijl', 'kmno']]);
+  assert.deepEqual(seen(press(PAGE, 'o', 0, 'Down')), [['Lists', 6, 'abcdef'], ['Apps', 5, 'ghijk', 'lmn', 'o']]);
+  assert.equal(press(PAGE, 'a', 0, 'Up'), null);
+  assert.equal(press(PAGE, 'o', 0, 'Down', 'Down'), null);
+  for (const [cols, id] of [[0, 'a'], [1, 'a'], [2, 'a'], [3, 'a'], [1, 'j']]) {
+    // to the very end and back again, one key at a time
+    let l = PAGE, n = 0;
+    for (let next = l; next; next = press(l, id, cols, 'Right')) { l = next; assert.ok(++n < 40, 'comes to an end'); }
+    assert.equal(l[1].rows.flat().pop(), id);
+    for (let next = l; next; next = press(l, id, cols, 'Left')) { l = next; assert.ok(++n < 80, 'comes to an end'); }
+    assert.equal(l[0].rows[0][0], id);
+    assert.deepEqual(l.flatMap((s) => s.rows.flat()).sort(), 'abcdefghijklmno'.split(''));
+  }
+  // two across: down goes to the row below, also when that row is short
+  assert.equal(press(lay(['Apps', 4, 'abc']), 'b', 2, 'Down')[0].rows.flat().join(''), 'acb');
 });

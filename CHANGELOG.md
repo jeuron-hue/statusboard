@@ -2,6 +2,16 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.16.0, 29/12/26 1944 hrs, Apps tab
+- You arrange the tiles yourself. Arrange, beside Refresh, turns the Apps tab into a grid: drag a tile by its grip and it snaps into a place, while the others make room. Done keeps the order, Cancel forgets it.
+- The order is kept with your sign-in, so the rig and the phone show the same one.
+- On a computer you also say what sits in a row. A row can be short, a tile can start a new row, and each section has buttons for 4, 5 or 6 tiles in a row. On the phone the tiles follow the same order.
+- Tiles can go from one section to the other. While arranging, a tile shows its name only and opens nothing. On the phone the grip moves a tile and a swipe anywhere else still scrolls. The arrow keys move a tile too.
+- If the order can't be saved the page says so, and keeps it on the screen to try again. The page's own refresh waits until you are done.
+- A new app still shows by itself, at the end of its section.
+- Database: migration 0014 (a table for each member's order, and the page's first write, which can change the order and nothing else). It has to be applied before an order can be saved.
+- Tests for the order, the grid, the arrow keys, saving, a failed save and a read that comes in late.
+
 ## v0.15.0, 29/12/26 1922 hrs, Apps tab
 - The Apps tab takes less scrolling. On a computer the lists and pages sit in one row and the apps in two rows below them. A tablet gets two or three tiles in a row, a phone one.
 - On a large window the tiles use the room at both sides of the page, so six in a row stay easy to read.
