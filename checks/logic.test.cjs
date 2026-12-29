@@ -617,3 +617,85 @@ test('Apps: sections keep the board\'s order, a kind this version does not know 
   assert.deepEqual([v.total, v.dark], [3, 3]);
   assert.deepEqual(L.appsView(null, null, null, {}, NOW), { sections: [], total: 0, dark: 0 });
 });
+
+test('project plates: names, loose keys, and a plate of its own for a project nobody listed', () => {
+  for (const [name, ...keys] of [
+    ['Local LLM', 'localllm', 'Local LLM', 'local-llm', 'LLM'], ['World Sim', 'worldsim', 'World_Sim', 'World Sim (Code)', 'world-simulator'],
+    ['Nursery', 'nursery', 'Nursery (Code)'], ['AI Chat', 'aichat', 'ai-chat', 'AI Chat', 'API Chat Interface'], ['Weather', 'weather', 'Weather Prediction', 'weatherboard'],
+    ['Retouch', 'retouch'], ['Filter', 'FILTER'], ['Travelboard', 'travelboard', 'travel'], ['I Can Tell', 'icantell', 'i-can-tell'], ['Reflux', 'reflux'],
+    ['Chemistry Notes', 'chemistry-notes', 'chemnotes', 'chemlab'], ['Home Cooking', 'home_cooking', 'cooking'], ['Gadgets and IT', 'gadgets-and-it', 'Gadgets, Games and IT', 'gadgets'],
+  ]) for (const k of keys) assert.equal(L.pname(k), name, k);
+  assert.deepEqual(['localllm', 'worldsim', 'nursery', 'aichat'].map(L.plateOf), ['k0', 'k1', 'k2', 'k3']);
+  assert.equal(new Set(L.PROJECTS.map((p) => L.plateOf(p[0]))).size, L.PROJECTS.length); // one plate each
+  const keys = L.PROJECTS.flatMap((p) => p.slice(1));
+  assert.equal(new Set(keys).size, keys.length); // no key means two projects
+  assert.ok(keys.every((k) => /^[a-z0-9]+$/.test(k)));
+
+  // not listed: a readable name and a solid plate, the same for every spelling, never one of the first four
+  assert.deepEqual(['stock-watch', 'stockWatch', 'Stock Watch', 'rp-course', 'tide_of_time', 'constructor', '__proto__', 'barcode'].map(L.pname),
+    ['Stock Watch', 'Stock Watch', 'Stock Watch', 'RP Course', 'Tide of Time', 'Constructor', 'Proto', 'Barcode']);
+  assert.equal(L.plateOf('stock-watch'), 'k10'); // fixed: a change here repaints every unlisted project
+  for (const k of ['stockWatch', 'Stock Watch', 'STOCK_WATCH']) assert.equal(L.plateOf(k), 'k10');
+  const seen = new Set(Array.from({ length: 200 }, (_, i) => L.plateOf(`made up ${i}`)));
+  assert.deepEqual([...seen].sort(), L.PROJECTS.map((_, i) => 'k' + i).slice(4).sort());
+  assert.equal(L.pname('x'.repeat(300)).length, 40);
+
+  // no project at all
+  for (const k of ['', '?', ' - ', null, undefined]) assert.deepEqual([L.pname(k), L.plateOf(k)], ['?', 'blank'], String(k));
+});
+
+// Works out a plate's colours from css/app.css as a browser would: every rule that fits, the most
+// specific last, colours by name looked up for day or dark.
+const CSS = require('fs').readFileSync(require('path').join(__dirname, '../css/app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const DARK = CSS.match(/@media \(prefers-color-scheme: dark\)\{:root\{([\s\S]*?)\}\}/);
+const vars = (s) => Object.fromEntries([...s.matchAll(/(--[\w-]+):([^;}]+)/g)].map((m) => [m[1], m[2].trim()]));
+const DAY = vars(CSS.match(/:root\{([\s\S]*?)\}/)[1]), LOOKS = { day: DAY, dark: { ...DAY, ...vars(DARK[1]) } };
+function plateLook(plate, look, screen) {
+  const fits = [];
+  [...CSS.replace(DARK[0], '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].forEach(([, sels, body], order) => sels.split(',').forEach((sel) => {
+    const m = sel.trim().match(/^(?:(#r-baton)(\.off)? )?\.ptag(?:\.(\w+))?$/);
+    if (!m || (m[3] && m[3] !== plate) || (m[1] && !screen) || (m[2] && screen !== 'off')) return;
+    fits.push({ rank: (m[1] ? 100 : 0) + (m[2] ? 1 : 0) + (m[3] ? 1 : 0), order, body });
+  }));
+  const out = {};
+  fits.sort((a, b) => a.rank - b.rank || a.order - b.order).forEach((f) => f.body.split(';').forEach((d) => { const [k, v] = d.split(':'); if (v) out[k.trim()] = v.trim(); }));
+  const colour = (v) => (v || '').replace(/var\((--[\w-]+)\)/, (_, n) => LOOKS[look][n]);
+  const under = screen ? LOOKS[look][screen === 'off' ? '--off' : '--scr'] : LOOKS[look]['--paper-raised'];
+  return { bg: /^#/.test(colour(out.background)) ? colour(out.background) : under, solid: /^#/.test(colour(out.background)), ink: colour(out.color), style: out['border-style'] || out.border };
+}
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+const light = (h) => { const [r, g, b] = rgb(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+// how far apart two colours look (OKLab distance): 0 the same, 1 black to white
+function apart(a, b) {
+  const lab = (h) => {
+    const [r, g, u] = rgb(h);
+    const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * u), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * u), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * u);
+    return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+  };
+  const [x, y] = [lab(a), lab(b)];
+  return Math.hypot(...x.map((v, i) => v - y[i]));
+}
+
+test('project plates: solid, readable by day and dark and on the Baton screen, and never a lamp colour', () => {
+  const plates = L.PROJECTS.map((_, i) => 'k' + i);
+  for (const look of ['day', 'dark']) {
+    for (const p of plates) {
+      const steel = plateLook(p, look);
+      assert.ok(steel.solid, `${p} is a solid plate`);
+      for (const lamp of ['--l-green', '--l-amber', '--l-red', '--l-ivory']) assert.ok(apart(steel.bg, LOOKS[look][lamp]) > 0.1, `${p} looks like ${lamp}, ${look}`);
+      for (const screen of [undefined, 'on', 'off']) {
+        const v = plateLook(p, look, screen);
+        assert.ok(contrast(v.bg, v.ink) >= 4.5, `${p} ${look} ${screen || 'steel'} is ${contrast(v.bg, v.ink).toFixed(2)}`);
+        assert.doesNotMatch(v.style, /dashed/, `${p} ${screen || 'steel'}`);
+      }
+    }
+    // the four that book the rig most differ from each other, on steel and on the screen
+    for (const a of plates.slice(0, 4)) for (const b of plates.slice(0, 4)) {
+      if (a < b) for (const screen of [undefined, 'on', 'off']) assert.ok(apart(plateLook(a, look, screen).bg, plateLook(b, look, screen).bg) > 0.07, `${a} and ${b}, ${look} ${screen || 'steel'}`);
+    }
+  }
+  // the first two keep the colours they had, and only a line with no project is dashed
+  assert.deepEqual([plateLook('k0', 'day').bg, plateLook('k1', 'day').bg], ['#1F4C5C', '#5A4318']);
+  assert.equal(plateLook('blank', 'day').style, 'dashed');
+});

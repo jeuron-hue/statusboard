@@ -27,7 +27,7 @@
   --l-off:#A9A68E; --l-off-ink:#1A1D17;
   /* the green screen */
   --scr:#0C1D12; --scr-glow:#173A22; --scr-ink:#A6F5B0; --scr-muted:#74C783; --scr-line:#23502F;
-  --off:#35382F; --off-ink:#C9C9B8; --off-face:#8A8B7D;
+  --off:#35382F; --off-dim:#50534A; --off-ink:#C9C9B8; --off-face:#8A8B7D;
   --face:#F4EFDC;
   /* words in colour on steel */
   --accent:#1D4D38; --accent-soft:#CBD3B8; --on-accent:#FFFFFF;
@@ -50,7 +50,7 @@
   --tile:#D9921C; --tile-hi:#F2B955;
   --l-off:#55544A; --l-off-ink:#F0ECDA; --l-red:#D3392E;
   --scr:#07150B; --scr-glow:#103019;
-  --off:#1D1F1A; --off-ink:#B9B9A8; --off-face:#66675C;
+  --off:#1D1F1A; --off-dim:#42453B; --off-ink:#B9B9A8; --off-face:#66675C;
   --face:#D9D2B4;
   --accent:#A9D9B4; --accent-soft:#2F4034; --on-accent:#11161B;
   --accent-2:#E8CF86; --accent-2-soft:#3F3A22;
@@ -172,11 +172,24 @@ th{text-align:left;font:700 14px/18px var(--font-plate);color:var(--ink);padding
 td{padding:9px 8px;border-top:1px solid var(--line);vertical-align:top}
 td.t{white-space:nowrap}
 td.t small{display:block;color:var(--ink-muted);font-size:12px}
-/* enamel name plates, one colour a project */
+/* enamel name plates. k0 to k12 are the projects, in the order of PROJECTS in js/logic.js; one that
+   is not listed there takes one of k4 to k12 by its key. No red, amber or green: those are lamps.
+   The same by day and with the lights down. p0 to p3 are the Relay tab's three sides and "Other" */
 .ptag{display:inline-block;font:700 13px/18px var(--font-plate);letter-spacing:.02em;padding:1px 7px;border:1px solid;border-radius:2px;white-space:nowrap}
-.ptag.p0{background:#1F4C5C;color:#FFFFFF;border-color:#0F2B35}
-.ptag.p1{background:#5A4318;color:#FFFFFF;border-color:#33250B}
-.ptag.p2{color:var(--ink);border-color:var(--line-strong);border-style:dashed}
+.ptag.p0,.ptag.k0{background:#1F4C5C;color:#FFFFFF;border-color:#0F2B35}
+.ptag.p1,.ptag.k1{background:#5A4318;color:#FFFFFF;border-color:#33250B}
+.ptag.p2,.ptag.blank{color:var(--ink);border-color:var(--line-strong);border-style:dashed}
+.ptag.k2{background:#A6D2F0;color:#14202B;border-color:#4E7896}
+.ptag.k3{background:#54399A;color:#FFFFFF;border-color:#2C1C57}
+.ptag.k4{background:#1F54A8;color:#FFFFFF;border-color:#0F2C5C}
+.ptag.k5{background:#7C2C68;color:#FFFFFF;border-color:#431436}
+.ptag.k6{background:#505862;color:#FFFFFF;border-color:#292E34}
+.ptag.k7{background:#C6B2EC;color:#211833;border-color:#7F6CA3}
+.ptag.k8{background:#F1B4CE;color:#331824;border-color:#A36C84}
+.ptag.k9{background:#1D2750;color:#FFFFFF;border-color:#0B1027}
+.ptag.k10{background:#CFD2D6;color:#1A1F24;border-color:#747D86}
+.ptag.k11{background:#C9AF96;color:#2A1D12;border-color:#7D6650}
+.ptag.k12{background:#5C97CC;color:#0C1C2A;border-color:#33607F}
 /* status legends, lit from behind */
 .st{display:inline-block;font-size:13px;line-height:18px;padding:1px 9px;border:1px solid var(--black);border-radius:3px;white-space:nowrap;font-weight:700;color:var(--l-ink)}
 .st.s-booked{background:var(--l-ivory)}
@@ -231,13 +244,18 @@ td.words .job ~ .with{color:var(--ink)}
 #r-baton td.words .job ~ .with,#r-baton .a-fresh{color:var(--scr-ink)}
 #r-baton .warn{color:#FFA79C}
 #r-baton .kind{border-color:var(--scr-muted)}
+/* one colour on this glass, so plates differ in finish: outline, bright, dim and half-bright, in turn */
 #r-baton .ptag{background:transparent;color:var(--scr-ink);border:1px solid var(--scr-ink)}
-#r-baton .ptag.p1{background:var(--scr-ink);color:var(--scr)}
-#r-baton .ptag.p2{border-style:dashed}
+#r-baton .ptag.k1,#r-baton .ptag.k5,#r-baton .ptag.k9{background:var(--scr-ink);color:var(--scr)}
+#r-baton .ptag.k2,#r-baton .ptag.k6,#r-baton .ptag.k10{background:var(--scr-line)}
+#r-baton .ptag.k3,#r-baton .ptag.k7,#r-baton .ptag.k11{background:var(--scr-muted);color:var(--scr);border-color:var(--scr-muted)}
+#r-baton .ptag.blank{border-style:dashed}
 #r-baton.off td,#r-baton.off .sec th{background:linear-gradient(#55584C 1px,var(--off) 1px);color:var(--off-ink)}
 #r-baton.off .sec th{background:var(--off)}
-#r-baton.off .sec-n,#r-baton.off .ptag.p1{background:var(--off-ink);color:#22251F;border-color:var(--off-ink)}
-#r-baton.off .ptag.p0,#r-baton.off .ptag.p2{color:var(--off-ink);border-color:var(--off-ink)}
+#r-baton.off .ptag{background:transparent;color:var(--off-ink);border-color:var(--off-ink)}
+#r-baton.off .ptag.k2,#r-baton.off .ptag.k6,#r-baton.off .ptag.k10{background:var(--off-dim)}
+#r-baton.off .ptag.k3,#r-baton.off .ptag.k7,#r-baton.off .ptag.k11{background:#96978A;color:#171915;border-color:#96978A}
+#r-baton.off .sec-n,#r-baton.off .ptag.k1,#r-baton.off .ptag.k5,#r-baton.off .ptag.k9{background:var(--off-ink);color:#22251F;border-color:var(--off-ink)}
 #r-baton.off small,#r-baton.off .muted,#r-baton.off .al.a-unknown,#r-baton.off td::before,#r-baton.off .says td,#r-baton.off .job ~ .with{color:var(--off-ink)}
 #r-baton.off .st.s-running{background:transparent;color:var(--off-ink);border:1px dashed var(--off-ink)}
 #r-baton.off .al.a-quiet{border-color:var(--off-ink)}

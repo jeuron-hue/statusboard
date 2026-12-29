@@ -2,6 +2,13 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.14.1, 29/12/26 1021 hrs, project plates
+- Every project that books the rig has its own name plate on the Rig tab, in its own colour: Local LLM and World Sim as before, and now also Nursery, AI Chat, Weather, Retouch, Filter, Travelboard, I Can Tell, Reflux, Chemistry Notes, Home Cooking, and Gadgets and IT.
+- A project that is not on that list gets a plate too, with its key made readable and a colour that stays the same. Only a line that names no project keeps the dashed one.
+- On the Baton screen the plates differ in finish, since that screen has one colour.
+- The same names show in the lines under a job, in Rig now and in the Apps tab's line on the rig's card.
+- Tests for the names, the spellings, unlisted projects and how well each plate reads, by day, in dark and on the Baton screen.
+
 ## v0.14.0, 29/12/26 0946 hrs, Apps tab
 - A tile can have a second address for the rig: a Windows computer opens that one, the phone the usual one. When it only works on the rig, the button says so in small text.
 - New kind of line for a tile: who has the rig's card now and until about when, or that it is free and what is next. It goes dark when the rig is silent, by the same rule as the Rig tab.

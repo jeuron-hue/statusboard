@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.14.0';
+  const APP_VERSION = '0.14.1';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -209,7 +209,7 @@
     set();
     return add(tbl, add(el('tbody'), add(el('tr', 'sec'), h)), done);
   }
-  const projectCell = (p) => cell('Project', el('span', 'ptag p' + L.pidx(p), L.pname(p)));
+  const projectCell = (p) => cell('Project', el('span', 'ptag ' + L.plateOf(p), L.pname(p)));
   // mine: the sessions that name this running job. They share its row, each fact in its own column
   // with the session's name in front, so nothing of them is dropped and nothing reads as waiting.
   function jobRow(b, { shown, clashes, now, alive }, mine) {
