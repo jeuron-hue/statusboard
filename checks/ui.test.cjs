@@ -1,5 +1,5 @@
 // Page test: loads index.html in jsdom with a fake Supabase client, signs in, and checks
-// what each tab shows. No network: the fake answers the five board_* reads.
+// what each tab shows. No network: the fake answers the six board_* reads.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -61,6 +61,7 @@ function fakeSupabase(opts) {
       if (name === 'board_rig') return { data: opts.data.rig, error: null };
       if (name === 'board_news') return { data: opts.data.news || { latest: null }, error: null };
       if (name === 'board_relay') return opts.relayError ? { data: null, error: opts.relayError } : { data: opts.data.relay || { members: [], pairs: [], flow: [] }, error: null };
+      if (name === 'board_apps') return opts.appsError ? { data: null, error: opts.appsError } : { data: opts.data.apps || { apps: [], live: {} }, error: null };
       return { data: null, error: { message: 'unknown' } };
     },
   };
@@ -71,6 +72,7 @@ async function boot(opts) {
   const html = src('index.html').replace(/<script src="[^"]+"><\/script>\n/g, '');
   const dom = new JSDOM(html, { url: 'https://example.test/statusboard/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
+  if (opts.tab) w.sessionStorage.setItem('sb-tab', opts.tab);
   const fake = fakeSupabase(opts);
   w.supabase = { createClient: () => fake.client };
   w.eval(src('js/logic.js'));
@@ -957,6 +959,90 @@ test('an account not on the board is signed out', () => page({ signedIn: true, m
   assert.equal(d.getElementById('app').hidden, true);
   assert.match(text(d.getElementById('signin-err')), /can't read the board/);
 }));
+
+// ---------- Apps tab (all made up) ----------
+function sampleApps(now) {
+  const iso = (h) => new Date(now + h * H).toISOString();
+  return {
+    now: iso(0),
+    live: { shop: { left: 2, shared: 1, basket: 3, newest: ['test apples', '<b>test</b> soap'], changed: iso(-5) }, travel: { failed: true }, aichat: { week: 12, models: 3, last: iso(-1) } },
+    apps: [
+      { id: 'list', name: 'Test list', section: 'Every day', link: 'https://example.test/list/', live: 'shop' },
+      { id: 'trips', name: 'Test trips', section: 'Every day', link: 'https://example.test/trips/', live: 'travel', line: 'Two test steps wait. Start with the first.', version: 'v1.2.3', to_test: true, by: 'Test project', at: iso(-30) },
+      { id: 'photo', name: 'Test photo', section: 'Tools', link: 'https://example.test/photo/', line: 'Old words.', to_test: true, by: 'Test project', at: iso(-24 * 31) },
+      { id: 'plan', name: 'Test plan', section: 'Tools', link: null, no_link: 'Not built yet' },
+      { id: 'hunt', name: 'Test hunt', section: 'Tools', link: 'javascript:alert(1)', card: 'jobhunt' },
+    ],
+  };
+}
+const tiles = (d) => [...d.querySelectorAll('#a-list .app')];
+
+test('Apps tab: first, open on start, a tile for each app with its status and a way in', () => {
+  const data = sampleData(Date.now());
+  data.apps = sampleApps(Date.now());
+  return page({ signedIn: true, data }, async ({ d }) => {
+    assert.equal(d.querySelector('[role=tab]').id, 'tab-apps');
+    assert.equal(d.getElementById('panel-apps').hidden, false);
+    assert.equal(d.getElementById('panel-progress').hidden, true);
+    assert.deepEqual([...d.querySelectorAll('#a-list h2')].map(text), ['Every day', 'Tools']);
+    const [list, trips, photo, plan, hunt] = tiles(d);
+    assert.match(text(list), /^Test list 2 to buy 2 things left to buy, 1 on the Shared list\. Newest: test apples and <b>test<\/b> soap\. 3 in the basket\. Last change /);
+    assert.equal(list.querySelector('b'), null);
+    const a = list.querySelector('a.push');
+    assert.equal(a.getAttribute('href'), 'https://example.test/list/');
+    assert.equal(a.target, '_blank');
+    assert.equal(a.rel, 'noopener noreferrer');
+    // the written line comes first; the read that failed is dark, and the tile is not
+    assert.match(text(trips), /^Test trips To test Two test steps wait\. Start with the first\. v1\.2\.3, Test project, .* Could not be read just now\./);
+    assert.deepEqual([...trips.querySelectorAll('.ln')].map((l) => l.className), ['ln', 'ln off']);
+    assert.equal(trips.className, 'app');
+    // written over 30 days ago: dark, but the words and the button stay
+    assert.equal(photo.className, 'app off');
+    assert.match(text(photo), /Out of date Old words\. .*May be out of date/);
+    assert.ok(photo.querySelector('a.push'));
+    // nothing to open: no link, an empty slot
+    assert.equal(plan.querySelector('a'), null);
+    assert.match(text(plan), /No status written yet\. Not built yet$/);
+    // an address that is not https is never a link, and a card gives its next line
+    assert.equal(hunt.querySelector('a'), null);
+    assert.match(text(hunt), /Needs you Reply to recruiter Progress card, /);
+    assert.match(text(d.getElementById('a-fresh')), /2 of 5 with no fresh status/);
+  });
+});
+
+test('Apps tab: when its read fails the tab says so, the rest shows and nobody is signed out', () => {
+  const data = sampleData(Date.now());
+  return page({ signedIn: true, data, appsError: { code: '42501', message: 'not allowed' } }, async ({ d, calls }) => {
+    assert.equal(calls.signOut, 0);
+    assert.match(text(d.getElementById('a-err')), /Could not read the list of apps\./);
+    assert.equal(tiles(d).length, 0);
+    assert.ok(d.querySelectorAll('#p-live .row').length);
+  });
+});
+
+test('Apps tab: a later failed read keeps the tiles and their links, all dark', () => {
+  const data = sampleData(Date.now());
+  data.apps = sampleApps(Date.now());
+  return page({ signedIn: true, data }, async ({ d, w }) => {
+    w.supabase.createClient().rpc = async () => ({ data: null, error: { message: 'network' } });
+    d.querySelector('#a-fresh button').click();
+    await settle();
+    assert.equal(tiles(d).length, 5);
+    assert.ok(tiles(d).every((t) => t.classList.contains('off')));
+    assert.equal(d.querySelectorAll('#a-list a.push').length, 3);
+    assert.match(text(d.getElementById('a-err')), /Showing what was read at/);
+  });
+});
+
+test('a reload stays on the tab in use; it is kept for this window only', async () => {
+  const data = sampleData(Date.now());
+  await page({ signedIn: true, data }, async ({ d, w }) => {
+    d.getElementById('tab-rig').click();
+    assert.equal(w.sessionStorage.getItem('sb-tab'), 'rig');
+    assert.equal(w.localStorage.getItem('sb-tab'), null);
+  });
+  await page({ signedIn: true, data, tab: 'rig' }, async ({ d }) => assert.equal(d.getElementById('panel-rig').hidden, false));
+});
 
 test('no em dashes anywhere on the page once drawn', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
   d.getElementById('r-done-sum').click();

@@ -505,3 +505,55 @@ test('relay: links go both ways, odd rows are skipped, find needs every word', (
     assert.deepEqual([e.groups, e.inbox, e.waiting, e.connections, e.names, e.last], [[], [], 0, 0, 0, null]);
   }
 });
+
+// ---------- Apps ----------
+const oneApp = (a, o = {}) => L.appsView({ apps: [{ id: 'x', name: 'X', section: 'S', ...a }], live: o.live || {} }, o.progress || null, o.news || null, o.cut || {}, NOW).sections[0].apps[0];
+
+test('Apps: Market list in words', () => {
+  const say = (d) => { const a = oneApp({ live: 'shop' }, { live: { shop: d } }); return [a.lines[0].text, a.word, a.lamp]; };
+  assert.deepEqual(say({ left: 1, shared: 1, basket: 0, newest: ['tea'] }), ['1 thing left to buy, on the Shared list. Newest: tea.', '1 to buy', 'wait']);
+  assert.deepEqual(say({ left: 3, shared: 3, basket: 1, newest: ['a', 'b', 'c'] }), ['3 things left to buy, all on the Shared list. Newest: a, b and c. 1 in the basket.', '3 to buy', 'wait']);
+  assert.deepEqual(say({ left: 0, shared: 0, basket: 0, newest: [] }), ['Nothing left to buy.', 'Nothing to buy', 'idle']);
+  assert.deepEqual(say({ left: 0, basket: 4 }), ['Nothing left to buy. 4 in the basket.', 'Nothing to buy', 'idle']);
+});
+
+test('Apps: AI chat and Travelboard in words, quiet when unused', () => {
+  const live = { aichat: { week: 1, models: 1, last: iso(-3) }, travel: { week: 0, entries: 9, newest: '2026-11-11' } };
+  assert.equal(oneApp({ live: 'aichat' }, { live }).lines[0].text, '1 reply from 1 AI in the last 7 days.');
+  const t = oneApp({ live: 'travel' }, { live });
+  assert.deepEqual([t.lines[0].text, t.lines[0].meta, t.word], ['No new entries in the last 7 days, 9 in all.', 'Newest is from 11/11/26', 'Quiet']);
+  assert.equal(oneApp({ live: 'aichat' }, { live: { aichat: { week: 0, models: 0, last: null } } }).word, 'Quiet');
+});
+
+test('Apps: a written line is lit for 30 days, then dark', () => {
+  const line = (days, more) => oneApp({ line: 'Words.', by: 'P', to_test: true, at: iso(-24 * days), ...more });
+  assert.deepEqual([line(29).lamp, line(29).word], ['wait', 'To test']);
+  assert.deepEqual([line(1, { to_test: false }).lamp, line(1, { to_test: false }).word], ['ok', 'Tested']);
+  assert.deepEqual([line(31).lamp, line(31).word], ['off', 'Out of date']);
+  assert.equal(line(1, { at: null }).lamp, 'off');
+});
+
+test('Apps: the most pressing lit line gives the lamp, and a dark line never does', () => {
+  const progress = (h) => [{ id: 'c', name: 'C', state: 'needs_you', next: 'Pick', updated_at: iso(h) }];
+  const a = { line: 'Words.', by: 'P', to_test: true, at: iso(-1), card: 'c' };
+  assert.equal(oneApp(a, { progress: progress(-1) }).word, 'Needs you');
+  assert.equal(oneApp(a, { progress: progress(-49) }).word, 'To test'); // the card is over 2 days old
+  assert.equal(oneApp(a, { progress: progress(-1), cut: { progress: true } }).word, 'To test');
+  assert.equal(oneApp({ card: 'gone' }, { progress: progress(-1) }).lines[0].text, 'No Progress card for this yet.');
+  assert.equal(oneApp({ card: 'c' }).lines[0].text, 'Could not be read just now.');
+});
+
+test('Apps: the morning news, dark when it is from before today', () => {
+  const news = (day, breach) => ({ latest: { run_date: day, data: { run_date: day, sites_read: 2, sites_total: 3, sites: [{ name: 'A', status: 'OK', headlines: [{ title: 'x' }, { title: 'y' }] }], breach_watch: breach } } });
+  const today = oneApp({ live: 'news' }, { news: news('2026-12-15', []) });
+  assert.deepEqual([today.lines[0].text, today.lamp], ['2 headlines from 2 sites. Nothing on breach watch.', 'ok']);
+  assert.equal(oneApp({ live: 'news' }, { news: news('2026-12-15', [{ title: 'z' }]) }).word, 'Breach watch');
+  assert.equal(oneApp({ live: 'news' }, { news: news('2026-12-14', []) }).lamp, 'off');
+});
+
+test('Apps: sections keep the board\'s order, a kind this version does not know stays dark, no list is empty', () => {
+  const v = L.appsView({ apps: [{ id: 'a', section: 'Two' }, { id: 'b', section: 'One', live: 'constructor' }, { id: 'c', section: 'Two' }, null] }, null, null, {}, NOW);
+  assert.deepEqual(v.sections.map((s) => [s.name, s.apps.map((x) => x.name)]), [['Two', ['a', 'c']], ['One', ['b']]]);
+  assert.deepEqual([v.total, v.dark], [3, 3]);
+  assert.deepEqual(L.appsView(null, null, null, {}, NOW), { sections: [], total: 0, dark: 0 });
+});
