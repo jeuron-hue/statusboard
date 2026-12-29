@@ -58,7 +58,26 @@
   const START_GRACE = 3 * MIN; // a start takes this long to reach the page
 
   const STATE = { needs_you: ['Needs you', 0], blocked: ['Blocked', 1], on_track: ['On track', 2], idle: ['Idle', 3] };
-  const PROJECTS = { localllm: ['Local LLM', 0], worldsim: ['World Sim', 1] };
+  // Projects that book the rig: name, then the ways their key may be spelt, written without
+  // spaces, hyphens or capitals. The place in this list picks the plate, .ptag.k0 and up in
+  // css/app.css. A project that is not here gets a plate by itself (plateOf), so a new one
+  // needs no release; add it only when it should have a name or colour of its own.
+  const PROJECTS = [
+    ['Local LLM', 'localllm', 'llm'],
+    ['World Sim', 'worldsim', 'worldsimulator', 'ws'],
+    ['Nursery', 'nursery'],
+    ['AI Chat', 'aichat', 'aichatinterface', 'apichat', 'apichatinterface', 'aigroupchat'],
+    ['Weather', 'weather', 'weatherprediction', 'weatherboard', 'weatherfleet'],
+    ['Retouch', 'retouch'],
+    ['Filter', 'filter'],
+    ['Travelboard', 'travelboard', 'travel'],
+    ['I Can Tell', 'icantell', 'cantell'],
+    ['Reflux', 'reflux'],
+    ['Chemistry Notes', 'chemistrynotes', 'chemistry', 'chemnotes', 'chemlab', 'chem'],
+    ['Home Cooking', 'homecooking', 'cooking', 'recipes', 'recipedb'],
+    ['Gadgets and IT', 'gadgetsandit', 'gadgetsit', 'gadgetsgamesandit', 'gadgetsgamesit', 'gadgets', 'it'],
+  ];
+  const OWN_PLATES = 4; // the first four book the rig most; no unlisted project shares their plates
   const STATUS_WORD = { booked: 'Booked', running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Cancelled', stale: 'Stale' };
 
   // Claude sessions on the rig: words, whether a process should be signing, place in the list.
@@ -410,8 +429,37 @@
   }
   const diskText = (gb) => (diskMark(gb) === 'none' ? 'not read' : `${Number(gb).toFixed(1)} GB`);
   const DISK_WORD = { ok: '', warn: 'Low, 100 GB mark', stop: 'Very low, 40 GB mark', none: '' };
-  const pname = (p) => (PROJECTS[p] ? PROJECTS[p][0] : p);
-  const pidx = (p) => (PROJECTS[p] ? PROJECTS[p][1] : 2);
+
+  // ---------- Project name plates ----------
+  const PLATE = new Map(PROJECTS.flatMap(([, ...keys], i) => keys.map((k) => [k, i])));
+  const bareKey = (p) => String(p ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  // the place in PROJECTS, or -1. "World Sim (Code)" is World Sim: a chat or code ending is dropped.
+  function listedAt(p) {
+    const k = bareKey(p);
+    return PLATE.get(k) ?? PLATE.get(k.replace(/(chat|code)$/, '')) ?? -1;
+  }
+  const ALL_CAPS = ['ai', 'api', 'cv', 'db', 'gpu', 'llm', 'pc', 'pdf', 'rp', 'tv', 'ui'];
+  const SMALL_WORDS = ['and', 'for', 'in', 'of', 'on', 'the', 'to'];
+  // A key nobody listed, made readable: "stock-watch" and "stockWatch" read Stock Watch.
+  function tidyName(p) {
+    const words = String(p ?? '').replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, '$1 $2').split(/[\s_-]+/).filter(Boolean);
+    return words.map((w, i) => {
+      if (ALL_CAPS.includes(w.toLowerCase())) return w.toUpperCase();
+      if (i && SMALL_WORDS.includes(w.toLowerCase())) return w.toLowerCase();
+      return w.replace(/\p{L}/u, (c) => c.toUpperCase());
+    }).join(' ').slice(0, 40).trim();
+  }
+  const pname = (p) => (listedAt(p) >= 0 ? PROJECTS[listedAt(p)][0] : bareKey(p) ? tidyName(p) : '?');
+  // The plate's class. An unlisted project's comes from its key alone, so it is the same on every
+  // load and device. Only a line that names no project has the blank, dashed plate.
+  function plateOf(p) {
+    const at = listedAt(p), k = bareKey(p);
+    if (at >= 0) return 'k' + at;
+    if (!k) return 'blank';
+    let h = 2166136261;
+    for (const c of k) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+    return 'k' + (OWN_PLATES + (h % (PROJECTS.length - OWN_PLATES)));
+  }
 
   // ---------- News ----------
   const NEWS_STATUS = ['OK', 'PARTIAL', 'BOT CHECK', 'CONSENT WALL', 'PERMISSION PROMPT', 'TIMEOUT', 'ERROR'];
@@ -728,7 +776,7 @@
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
-    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, jobWaits, agoText, pname, pidx,
+    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, jobWaits, agoText, pname, plateOf,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,

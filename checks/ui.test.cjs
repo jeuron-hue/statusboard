@@ -236,6 +236,27 @@ test('Rig tab: last seen alive in each state', () => {
   });
 });
 
+test('Rig tab: every project has its name on a plate, in Baton, Queued and Finished', () => {
+  const now = Date.now();
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const data = sampleData(now);
+  const claim = (project, job, from, to) => ({ project, job, event: 'claim', ts: m(-300), planned_start: m(from), eta_end: m(to), holds: ['heavy'], needs_gary: 'no' });
+  data.rig = { now: m(0), last_received: null, writer: { pushed_at: m(-1), alive_at: m(-1), sessions_at: m(-1) }, alive: [], lines: [
+    claim('nursery', 'made-up-a', -60, 60), { project: 'nursery', job: 'made-up-a', event: 'start', ts: m(-60) },
+    claim('localllm', 'made-up-b', 70, 80), claim('worldsim', 'made-up-c', 90, 100), claim('aichat', 'made-up-d', 110, 120), claim('stock-watch', 'made-up-e', 130, 140),
+    claim('weather', 'made-up-f', -200, -180), { project: 'weather', job: 'made-up-f', event: 'end', ts: m(-180), rc: 0 },
+  ], sessions: [{ project: 'aichat', session: 'made-up-s', step: '1', state: 'running', started: m(-50), ts: m(-2), waits_for: 'nursery/made-up-a' }] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    d.getElementById('tab-rig').click();
+    const plates = (id) => rowsIn(d, [id]).map((tr) => { const t = tr.querySelector('.ptag'); return [text(t), t.className]; });
+    assert.deepEqual(plates('r-baton'), [['Nursery', 'ptag k2']]);
+    assert.deepEqual(plates('r-queued'), [['Local LLM', 'ptag k0'], ['World Sim', 'ptag k1'], ['AI Chat', 'ptag k3'], ['Stock Watch', 'ptag k10']]);
+    assert.deepEqual(plates('r-done'), [['Weather', 'ptag k4']]);
+    assert.match(text(d.getElementById('r-baton')), /AI Chat: Claude session, made-up-s step 1/);
+    assert.match(text(d.getElementById('r-readouts')), /made-up-a Nursery/);
+  });
+});
+
 test('Rig tab: Claude sessions in each state, in the jobs table', () => {
   const now = Date.now();
   const m = (min) => new Date(now + min * 60e3).toISOString();
