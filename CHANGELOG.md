@@ -2,6 +2,13 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.14.0, 29/12/26 0944 hrs, Apps tab
+- A tile can have a second address for the rig: a Windows computer opens that one, the phone the usual one. When it only works on the rig, the button says so in small text.
+- New kind of line for a tile: who has the rig's card now and until about when, or that it is free and what is next. It goes dark when the rig is silent, by the same rule as the Rig tab.
+- The Rig tab looks and reads as before; its rule for a silent rig is now shared with the Apps tab.
+- Database: migration 0013 (the second address and the new kind of line). It has to be applied before a tile can use either.
+- Tests for the address check, which address opens where, and the line's words.
+
 ## v0.13.0, 29/12/26 0925 hrs, Apps tab
 - New Apps tab, first in the row: a tile for each of your apps, lists and pages, with one or two sentences on how it stands and an Open button. A press anywhere on the tile opens the app.
 - Market list shows how many things are left to buy, the newest three and what is in the basket. AI chat, Travelboard and Daily news also read their own figures. Job hunt, RP course, Chemistry notes, weather, Local LLM and World Sim show the next line of their Progress card.

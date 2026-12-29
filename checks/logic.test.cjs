@@ -507,7 +507,7 @@ test('relay: links go both ways, odd rows are skipped, find needs every word', (
 });
 
 // ---------- Apps ----------
-const oneApp = (a, o = {}) => L.appsView({ apps: [{ id: 'x', name: 'X', section: 'S', ...a }], live: o.live || {} }, o.progress || null, o.news || null, o.cut || {}, NOW).sections[0].apps[0];
+const oneApp = (a, o = {}) => L.appsView({ apps: [{ id: 'x', name: 'X', section: 'S', ...a }], live: o.live || {} }, o.progress || null, o.news || null, o.cut || {}, NOW, o.here).sections[0].apps[0];
 
 test('Apps: Market list in words', () => {
   const say = (d) => { const a = oneApp({ live: 'shop' }, { live: { shop: d } }); return [a.lines[0].text, a.word, a.lamp]; };
@@ -549,6 +549,60 @@ test('Apps: the morning news, dark when it is from before today', () => {
   assert.deepEqual([today.lines[0].text, today.lamp], ['2 headlines from 2 sites. Nothing on breach watch.', 'ok']);
   assert.equal(oneApp({ live: 'news' }, { news: news('2026-12-15', [{ title: 'z' }]) }).word, 'Breach watch');
   assert.equal(oneApp({ live: 'news' }, { news: news('2026-12-14', []) }).lamp, 'off');
+});
+
+// The rig as board_rig gives it: bookings from start and end hours, sent a minute ago.
+const rigOf = (jobs, writer) => ({
+  now: iso(0), writer: { pushed_at: iso(-1 / 60), alive_at: iso(-1 / 60), sessions_at: iso(-1 / 60), ...writer }, alive: [], sessions: [],
+  lines: jobs.flatMap(([job, holds, from, to, started = true]) => [
+    { project: 'worldsim', job, event: 'claim', ts: iso(-9), planned_start: iso(from), eta_end: to === null ? undefined : iso(to), holds },
+    ...(started ? [{ project: 'worldsim', job, event: 'start', ts: iso(from) }] : [])]),
+});
+const rigTile = (rig, cut) => { const a = oneApp({ live: 'rig' }, { cut, here: { rig, rigAt: NOW } }); return [a.lines[0].text, a.word, a.lamp]; };
+
+test('Apps: who has the card, by the Rig tab\'s rules', () => {
+  const at = (h) => L.hrs(NOW + h * L.HOUR, NOW);
+  assert.deepEqual(rigTile(rigOf([])), ["The rig's card is free.", 'Card free', 'ok']);
+  assert.deepEqual(rigTile(rigOf([['a', ['gpu', '8080'], -1, 2]])), [`a (World Sim) has the rig's card until about ${at(2)}.`, 'Card in use', 'wait']);
+  // a job that only keeps the processor busy does not have the card; one that lists nothing has it all
+  assert.deepEqual(rigTile(rigOf([['a', ['heavy'], -1, 2], ['b', ['gpu'], 1, 3, false]])), [`The rig's card is free. Next: b (World Sim), planned for ${at(1)}.`, 'Card free', 'ok']);
+  assert.equal(rigTile(rigOf([['a', [], -1, 2]]))[1], 'Card in use');
+  assert.equal(rigTile(rigOf([['a', ['gpu'], -3, -0.5]]))[0], "a (World Sim) has the rig's card. When it ends is not known: it is at or past its expected end.");
+  assert.equal(rigTile(rigOf([['a', ['gpu'], -3, null]]))[0], "a (World Sim) has the rig's card. When it ends is not known: no end was given.");
+  const lost = rigOf([['a', ['gpu'], -3, 2]]);
+  lost.alive = [{ project: 'worldsim', job: 'a', state: 'running', ts: iso(-1) }];
+  assert.deepEqual(rigTile(lost).slice(1), ['No sign of life', 'fail']);
+});
+
+test('Apps: a silent rig is dark and never called free, and a failed read keeps its words', () => {
+  const job = [['a', ['gpu'], -3, 2]];
+  assert.deepEqual(rigTile(rigOf(job, { alive_at: iso(-1) })), [`Not known now. When the rig last sent, ${L.hrs(NOW - L.MIN, NOW)}, a (World Sim) had the card.`, 'No reading', 'off']);
+  assert.match(rigTile(rigOf([], { pushed_at: iso(-3) }))[0], /^Not known now\. .* the card was free\.$/);
+  assert.deepEqual(rigTile(rigOf([], { pushed_at: null })), ['The rig has not sent the board yet.', 'No reading', 'off']);
+  assert.deepEqual(rigTile(null), ['Could not be read just now.', 'No reading', 'off']);
+  const cut = rigTile(rigOf(job), { rig: true });
+  assert.match(cut[0], /has the rig's card until/);
+  assert.equal(cut[2], 'off');
+});
+
+test('Apps: the rig address opens on Windows only, and only localhost may be http', () => {
+  const rig = 'http://localhost:12345/', link = 'https://phone.example.test/';
+  const opens = (a, windows) => { const x = oneApp(a, { here: { windows } }); return [x.link, x.rigOnly]; };
+  assert.deepEqual(opens({ link, rig_link: rig }, true), [rig, true]);
+  assert.deepEqual(opens({ link, rig_link: rig }, false), [link, false]);
+  assert.deepEqual(opens({ link, rig_link: 'https://rig.example.test/' }, true), ['https://rig.example.test/', false]);
+  assert.deepEqual(opens({ link }, true), [link, false]);
+  assert.deepEqual(opens({ rig_link: rig }, false), ['', false]);
+  assert.deepEqual(opens({ link: rig }, true), ['', false]); // never as the usual address
+  for (const bad of ['http://localhost/', 'http://localhost:0/', 'http://localhost:99999/', 'http://localhost:1/', 'http://localhost:12345', 'http://localhost:12345/x', 'http://localhost:12345/?a=1',
+    'http://localhost:12345/\n', ' http://localhost:12345/', 'http://localhost:12345@example.test/', 'http://localhost.example.test:12345/', 'http://127.0.0.1:12345/', 'http://example.test:12345/', 'HTTP://LOCALHOST:12345/', 'javascript:alert(1)', 7, null]) {
+    assert.ok(!L.rigLink(bad), String(bad));
+    assert.deepEqual(opens({ link, rig_link: bad }, true), [link, false]);
+  }
+  assert.equal(L.safeLink(rig), '');
+  assert.ok(L.onWindows('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0.0.0'));
+  assert.ok(!L.onWindows('Mozilla/5.0 (Linux; Android 16; Pixel) Chrome/143.0.0.0 Mobile'));
+  assert.ok(!L.onWindows(undefined));
 });
 
 test('Apps: sections keep the board\'s order, a kind this version does not know stays dark, no list is empty', () => {

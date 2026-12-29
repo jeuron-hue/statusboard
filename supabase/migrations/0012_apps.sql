@@ -1,7 +1,6 @@
 -- statusboard 0012: the Apps tab. One tile for each app, list and page of Gary's: its name, a
 -- link that opens it, and one or two sentences on how it stands (Gary, 29/12/26).
--- NOT APPLIED when this file was written: the localllm-worldsim channel applies it, and then
--- adds the rows. This repo is public, so it holds no private link and no status text.
+-- Applied 29/12/26 by the localllm-worldsim channel, which then added the rows. This repo is public, so it holds no private link and no status text.
 --
 -- In plain words:
 --   * board.apps is the list itself, one row per tile. A new app is a new row, never a release.

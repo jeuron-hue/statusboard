@@ -72,6 +72,7 @@ async function boot(opts) {
   const html = src('index.html').replace(/<script src="[^"]+"><\/script>\n/g, '');
   const dom = new JSDOM(html, { url: 'https://example.test/statusboard/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
+  if (opts.ua) Object.defineProperty(w.navigator, 'userAgent', { value: opts.ua });
   if (opts.tab) w.sessionStorage.setItem('sb-tab', opts.tab);
   const fake = fakeSupabase(opts);
   w.supabase = { createClient: () => fake.client };
@@ -1007,6 +1008,27 @@ test('Apps tab: first, open on start, a tile for each app with its status and a 
     assert.equal(hunt.querySelector('a'), null);
     assert.match(text(hunt), /Needs you Reply to recruiter Progress card, /);
     assert.match(text(d.getElementById('a-fresh')), /2 of 5 with no fresh status/);
+  });
+});
+
+test('Apps tab: a tile with an address for the rig opens it on Windows, and says it works there only', async () => {
+  const data = sampleData(Date.now());
+  data.apps = { live: {}, apps: [{ id: 'chat', name: 'Test chat', section: 'Tools', link: 'https://phone.example.test/', rig_link: 'http://localhost:12345/', live: 'rig' },
+    { id: 'held', name: 'Test held', section: 'Tools', link: null, rig_link: null, no_link: 'Not linked yet', live: 'rig' }] };
+  data.rig.writer = { pushed_at: new Date().toISOString() };
+  await page({ signedIn: true, data, ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, async ({ d }) => {
+    const [chat, held] = tiles(d), a = chat.querySelector('a.push');
+    assert.equal(a.getAttribute('href'), 'http://localhost:12345/');
+    assert.equal(a.rel, 'noopener noreferrer');
+    assert.equal(text(a), 'Open Rig only');
+    assert.match(text(chat), /^Test chat Card in use gate-rerun \(World Sim\) has the rig's card until about .* hrs\. Rig tab, read /);
+    assert.equal(held.querySelector('a'), null);
+    assert.match(text(held), /Not linked yet$/);
+  });
+  await page({ signedIn: true, data, ua: 'Mozilla/5.0 (Linux; Android 16; Pixel)' }, async ({ d }) => {
+    const a = tiles(d)[0].querySelector('a.push');
+    assert.equal(a.getAttribute('href'), 'https://phone.example.test/');
+    assert.equal(text(a), 'Open');
   });
 });
 

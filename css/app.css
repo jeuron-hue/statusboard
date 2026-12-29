@@ -100,7 +100,8 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
 .ln p{margin:0;font-size:14px;line-height:19px;overflow-wrap:anywhere}
 .ln small{display:block;margin-top:2px;font-size:12px;line-height:16px;color:var(--plate-muted)}
 .ln.off,.ln.off small{background:var(--off);color:var(--off-ink)}
-.push{align-self:stretch;min-height:60px;display:flex;align-items:center;justify-content:center;text-align:center;border:4px solid var(--black);border-radius:6px;background:linear-gradient(var(--cap-hi),var(--cap) 45%,var(--cap-lo));color:var(--cap-ink);font:700 17px/20px var(--font-plate);letter-spacing:.02em;text-decoration:none}
+.push{align-self:stretch;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:4px solid var(--black);border-radius:6px;background:linear-gradient(var(--cap-hi),var(--cap) 45%,var(--cap-lo));color:var(--cap-ink);font:700 17px/20px var(--font-plate);letter-spacing:.02em;text-decoration:none}
+.push small{font:400 12px/15px var(--font-sans);letter-spacing:0}
 a.push::after{content:"";position:absolute;inset:0}
 .app:active a.push{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
 a.push:focus-visible{outline:3px solid var(--ink);outline-offset:2px}

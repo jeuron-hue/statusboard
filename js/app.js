@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.13.0';
+  const APP_VERSION = '0.14.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -67,12 +67,14 @@
       push = el('a', 'push', 'Open');
       push.id = 'open-' + a.id;
       push.href = a.link; push.target = '_blank'; push.rel = 'noopener noreferrer';
+      // localhost means the computer the page is on, and no page can tell which computer that is.
+      if (a.rigOnly) add(push, el('small', null, 'Rig only'));
       push.setAttribute('aria-labelledby', `${push.id} ${name.id}`);
     } else push = el('span', 'push none', a.noLink);
     return add(tile, add(el('div', 'top'), name, el('span', 'chip t-' + a.lamp, a.word)), win, push);
   }
   function drawApps() {
-    const v = L.appsView(appsData, progressRows, newsData, cut, Date.now());
+    const v = L.appsView(appsData, progressRows, newsData, cut, Date.now(), { rig: rigData, rigAt, windows: L.onWindows(navigator.userAgent) });
     const fresh = clear($('a-fresh'));
     if (Number.isFinite(appsAt)) fresh.append(`Checked ${L.hstr(appsAt)} hrs.${v.dark ? ` ${v.dark} of ${v.total} with no fresh status.` : ''}`);
     add(fresh, refreshButton());
@@ -314,10 +316,8 @@
     const v = L.rigView(lines, now);
     // Signals are judged at the moment they were read, by the server's clock, so neither a phone
     // clock that is off nor a phone that lost its connection makes a live job look dead.
-    const readAt = Number.isFinite(L.t(rigData && rigData.now)) ? L.t(rigData.now) : Number.isFinite(rigAt) ? rigAt : now;
-    const signals = L.aliveSet(rigData, readAt);
+    const { readAt, signals, ses, last, quiet, dead } = L.rigState(rigData, rigAt, now, cut.rig);
     const alive = { of: (b) => L.aliveOf(b, signals), clock: readAt + (Number.isFinite(rigAt) ? now - rigAt : 0) };
-    const ses = L.sessionsView(rigData, readAt);
     const rows = L.rigRows(v, ses, readAt, (b) => alive.of(b).kind === 'lost');
     // Who is on the rig now: one job by name, or how many and each of them under it.
     const on = v.holders.map((b) => {
@@ -325,8 +325,6 @@
       return { b, lost: a.kind === 'lost', seen: a.kind === 'fresh' ? `, seen ${L.agoText(alive.clock - a.ts)}` : a.kind === 'lost' ? ', no sign of life' : '' };
     });
     // Sessions book nothing, so the rig is free beside them, and the small text names them.
-    const quiet = signals.quiet || ses.quiet, last = rigData && rigData.writer && rigData.writer.pushed_at ? L.t(rigData.writer.pushed_at) : NaN;
-    const dead = quiet || !!cut.rig || !Number.isFinite(last) || now - last > L.WRITER_QUIET;
     const at = (quiet ? [] : rows.alone).map((s) => (s.worker ? `${s.worker} is on ${s.session}` : `Claude session ${s.session} is running`));
     const nowOn = !on.length ? ['Free', [v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked', ...at]]
       : on.length === 1 ? [on[0].b.job, L.pname(on[0].b.project) + on[0].seen]

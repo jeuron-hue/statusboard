@@ -45,6 +45,8 @@
 // morning's news or its Progress card. Each line says when it is from. A line is dark, never calm,
 // when its read failed or it is old: a written one after 30 days, a card by the Progress rule, news
 // from before today. The tile's lamp is the most pressing of its lit lines; with none lit it is out.
+// A tile may have a second address, for the rig itself: a Windows computer opens that one, all else
+// the first. Its line says who has the rig's card, by the Rig tab's own rules.
 (function (root) {
   'use strict';
   const HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR;
@@ -277,6 +279,18 @@
     const open = all.filter((s) => !s.over || s.needs);
     return { open, ended: all.filter((s) => s.over && !s.needs), needs: open.filter((s) => s.needs), sent, quiet: set.quiet };
   }
+  // How far a read of the rig can be trusted: at is when the page read it, readAt the same moment by
+  // the server's clock, last when the rig last sent its bookings. dead: what is on the rig now can't
+  // be told, because the rig went quiet or the page's last read failed.
+  function rigState(data, at, now, cut) {
+    const said = t(data && data.now);
+    const readAt = Number.isFinite(said) ? said : Number.isFinite(at) ? at : now;
+    const signals = aliveSet(data, readAt), ses = sessionsView(data, readAt);
+    const last = t(data && data.writer && data.writer.pushed_at);
+    const quiet = signals.quiet || ses.quiet;
+    const silent = quiet || !Number.isFinite(last) || now - last > WRITER_QUIET;
+    return { readAt, signals, ses, last, quiet, silent, dead: silent || !!cut };
+  }
   // The workers that look for work by themselves and have none in hand, one small line each:
   //   idle     looked when it should have
   //   stopped  the next look is well overdue. Said for one with work queued too, which can't start.
@@ -404,6 +418,13 @@
   // Chip colour: OK green, PARTIAL watch, anything else (blocked, timed out, error) fail.
   const newsTone = (st) => (st === 'OK' ? 'ok' : st === 'PARTIAL' ? 'watch' : 'fail');
   const str = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n) : '');
+  // The rig's own address on the Apps tab, and nowhere else: a program on that very computer, so
+  // plain http to localhost with a port and nothing after it. Or an address safeLink lets through.
+  function rigLink(v) {
+    const m = /^http:\/\/localhost:([1-9]\d{1,4})\/$/.exec(typeof v === 'string' ? v : '');
+    return m ? (Number(m[1]) < 65536 ? v : null) : safeLink(v);
+  }
+  const onWindows = (ua) => /\bWindows NT\b/.test(String(ua || ''));
   function safeLink(v) {
     if (typeof v !== 'string' || !v || v.length > 2000) return '';
     let u;
@@ -640,9 +661,35 @@
       old, off: old || cut, lamp: CARD_LAMP[r.state], word: STATE[r.state][0],
     };
   }
+  // Who has the rig's graphics card, from the Rig tab's own read. A job that only keeps the processor
+  // busy does not have it. It says nothing of what the app would do meanwhile, since nobody knows here.
+  function rigLine(data, at, now, cut) {
+    if (!data) return NOT_READ;
+    const r = rigState(data, at, now, cut);
+    if (!Number.isFinite(r.last)) return { text: 'The rig has not sent the board yet.', meta: '', off: true };
+    const v = rigView(data.lines, now);
+    const card = (b) => holdsOf(b).includes('gpu');
+    const on = v.holders.filter(card), next = v.shown.find((b) => b.status === 'booked' && card(b));
+    const names = listed(on.map((b) => `${b.job} (${pname(b.project)})`)), has = on.length > 1 ? 'have' : 'has';
+    const meta = `Rig tab, read ${hrs(r.readAt, now)}`;
+    if (r.silent) {
+      const then = on.length ? `${names} had the card` : 'the card was free';
+      return { text: `Not known now. When the rig last sent, ${hrs(r.last, now)}, ${then}.`, meta, off: true };
+    }
+    if (!on.length) {
+      const start = next ? span(next)[0] : NaN;
+      return { text: `The rig's card is free.${next ? ` Next: ${next.job} (${pname(next.project)})${Number.isFinite(start) ? `, planned for ${hrs(start, now)}` : ''}.` : ''}`, meta, off: !!cut, lamp: 'ok', word: 'Card free' };
+    }
+    // As on the Rig tab, a job at or past its end, or with none given, leaves no time to go by.
+    const ends = on.map((b) => b.eta), known = ends.every((e) => e > now + MIN);
+    const lost = on.some((b) => aliveOf(b, r.signals).kind === 'lost');
+    const until = known ? ` until about ${hrs(Math.max(...ends), now)}.` : `. When it ends is not known: ${ends.every((e) => Number.isFinite(e)) ? 'it is at or past its expected end' : 'no end was given'}.`;
+    return { text: `${names} ${has} the rig's card${until}${lost ? ' No sign of life from it.' : ''}`, meta, off: !!cut, lamp: lost ? 'fail' : 'wait', word: lost ? 'No sign of life' : 'Card in use' };
+  }
   // res is board_apps' answer, progress and news the other tabs' own reads, cut the tabs whose last
-  // read failed. Gives the sections in order, each with its tiles.
-  function appsView(res, progress, news, cut, now) {
+  // read failed. here: rig and rigAt, the Rig tab's read and when, and windows, true on a Windows
+  // computer. Gives the sections in order, each with its tiles.
+  function appsView(res, progress, news, cut, now, here = {}) {
     const live = (res && res.live) || {};
     const sections = [], byName = {};
     let dark = 0, total = 0;
@@ -650,15 +697,17 @@
       if (!a || !a.id) return;
       const lines = [writtenLine(a, now, !!cut.apps)];
       if (a.live === 'news') lines.push(newsLine(news, now, !!cut.news));
+      else if (a.live === 'rig') lines.push(rigLine(here.rig, here.rigAt, now, !!cut.rig));
       else if (Object.prototype.hasOwnProperty.call(LIVE, a.live)) lines.push(liveLine(a.live, live[a.live], !!cut.apps));
       if (a.card) lines.push(cardLine(a.card, progress, now, !!cut.progress));
       const shown = lines.filter(Boolean);
       if (!shown.length) shown.push({ text: 'No status written yet.', meta: '', off: true });
       const best = shown.filter((l) => !l.off).sort((x, y) => LAMPS.indexOf(x.lamp) - LAMPS.indexOf(y.lamp))[0];
+      const link = (here.windows && rigLink(a.rig_link)) || safeLink(a.link);
       const name = str(a.section, 40) || 'Other';
       if (!byName[name]) sections.push(byName[name] = { name, apps: [] });
       byName[name].apps.push({
-        id: str(a.id, 40), name: str(a.name, 40) || str(a.id, 40), link: safeLink(a.link), noLink: str(a.no_link, 20) || 'No link yet',
+        id: str(a.id, 40), name: str(a.name, 40) || str(a.id, 40), link, rigOnly: !!link && link.startsWith('http:'), noLink: str(a.no_link, 20) || 'No link yet',
         lines: shown, lamp: best ? best.lamp : 'off', word: best ? best.word : shown.some((l) => l.old) ? 'Out of date' : 'No reading',
       });
       total++;
@@ -679,12 +728,12 @@
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, progressView, dueText,
-    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, sessionsView, workersView, rigRows, runningText, jobWaits, agoText, pname, pidx,
+    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, jobWaits, agoText, pname, pidx,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
     sideOf, relayView, relayFind,
-    LINE_OLD, appsView,
+    LINE_OLD, appsView, rigLink, onWindows,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
