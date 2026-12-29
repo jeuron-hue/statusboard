@@ -4,7 +4,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.14.2';
+  const APP_VERSION = '0.15.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -56,6 +56,7 @@
   // ---------- Apps tab ----------
   // One tile for each of Gary's apps, lists and pages. The addresses come from the board, not from
   // this file. The button's link covers the whole tile, so a press anywhere opens the app.
+  // Each section says how many tiles go across on a wide screen (x4, x5 or x6), for the style sheet.
   function appTile(a) {
     const tile = el('article', 'app' + (a.lamp === 'off' ? ' off' : ''));
     const name = el('h3', 'name', a.name);
@@ -83,9 +84,9 @@
     clear(box);
     if (!v.total) add(box, el('p', 'empty', appsData ? 'No apps on the board yet.' : cut.apps ? '' : 'Loading.'));
     v.sections.forEach((s) => {
-      const list = el('div', 'list');
-      s.apps.forEach((a) => add(list, appTile(a)));
-      add(box, el('h2', 'y-h', s.name), list);
+      const set = el('div', 'set');
+      s.apps.forEach((a) => add(set, appTile(a)));
+      add(box, add(el('div', 'grp x' + L.across(s.apps.length)), el('h2', null, s.name), set));
     });
     if (focused && $(focused)) $(focused).focus();
   }

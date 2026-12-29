@@ -769,6 +769,12 @@
     return { sections, total, dark };
   }
 
+  // How many of a section's n tiles go across on a wide screen: 4, 5 or 6, whichever takes the fewest
+  // rows, and of those the fewest across, since a wider tile is easier to read.
+  function across(n) {
+    return [4, 5, 6].reduce((best, k) => (Math.ceil(n / k) < Math.ceil(n / best) ? k : best));
+  }
+
   // A bare name signs in as that person's aichat login, as aichat does: gary -> garyaichat@travelboard.local.
   function loginEmail(name) {
     let e = String(name || '').trim().toLowerCase();
@@ -786,7 +792,7 @@
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
     sideOf, relayView, relayFind,
-    LINE_OLD, appsView, rigLink, onWindows,
+    LINE_OLD, appsView, across, rigLink, onWindows,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
