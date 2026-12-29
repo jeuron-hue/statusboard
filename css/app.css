@@ -93,8 +93,8 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visibl
    window. No address, no button: an empty slot says why. The button's link covers the plate, so a
    press anywhere opens the app, and the button itself can be small.
    .grp is one section, on a row or rows of its own. Columns: 1 on a phone, 2 from 600 px, 3 from
-   900, and from 1260 the 4, 5 or 6 that L.across picks (x4, x5, x6). There a tile is narrow, so its
-   lamp goes under its name, beside a taller button */
+   900, and from 1260 the 4, 5 or 6 of the section (x4, x5, x6), where .first starts a new row. There
+   a tile is narrow, so its lamp goes under its name, beside a taller button */
 .set{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 #a-list{margin-top:8px}
 .grp + .grp{margin-top:12px}
@@ -117,6 +117,32 @@ a.push::after{content:"";position:absolute;inset:0}
 a.push:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
 .push:has(small){min-height:42px;gap:1px}
 .push.none{max-width:76px;border:2px dashed var(--line-strong);background:transparent;color:var(--ink-muted);font-size:13px;line-height:14px;padding:0 4px}
+
+/* arranging the tiles: a cell for every place, empty ones as slots cut in the wall, and in each a small
+   plate with a name and a grip. All of one height, so the grid stays put under his hand. The cell a
+   plate will snap into is lit. The bar with Done stays at the bottom of the window */
+.ahead{display:flex;align-items:center;gap:12px}
+.ahead h2{flex:1}
+.ks{display:none;align-items:center;gap:4px;font-size:13px;line-height:18px;color:var(--wall-muted)}
+.ks span{margin-right:4px}
+.ks button{min-height:34px;min-width:36px;padding:0 6px;font:700 16px/16px var(--font-plate)}
+.ks button[aria-pressed=true]{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
+.cell{position:relative;height:56px;border:2px dashed var(--wall-muted);border-radius:4px}
+.cell:has(.plate:not(.held)){border-color:transparent}
+.cell.here{border:3px solid var(--black);background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge))}
+.plate{position:absolute;inset:-2px;grid-template-rows:minmax(0,1fr);align-items:center;gap:6px;padding:2px 2px 2px 10px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+.plate .name{line-height:19px;max-height:38px;overflow:hidden}
+.plate.held{visibility:hidden}
+.grip{touch-action:none;width:46px;min-height:44px;padding:0;cursor:inherit;border-width:3px;background:repeating-linear-gradient(transparent 0 3px,var(--cap-ink) 3px 5px,transparent 5px 8px) center/20px 21px no-repeat,linear-gradient(var(--cap-hi),var(--cap) 45%,var(--cap-lo))}
+.lift{position:fixed;inset:0 auto auto 0;z-index:8;cursor:grabbing;pointer-events:none;outline:3px solid var(--black)}
+.bar{position:sticky;bottom:0;z-index:7;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;padding:8px 8px 8px 14px;background:var(--band);color:var(--band-ink);border-radius:4px}
+.bar p{flex:1 1 100px;margin:0;font-size:14px;line-height:18px}
+.bar button:disabled,.ks button:disabled,.grip:disabled{opacity:.55;cursor:default}
+.bar .err{flex:1 0 100%;order:-1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* a new version waits with its button until he is done moving tiles */
+.arranging .update{display:none}
+.arranging footer{margin-bottom:8px}
 
 /* readouts */
 .readouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
@@ -387,6 +413,8 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
   .x5 .set{grid-template-columns:repeat(5,minmax(0,1fr))}
   .x6 .set{grid-template-columns:repeat(6,minmax(0,1fr))}
   .grp + .grp{margin-top:16px}
+  .app.first{grid-column-start:1}
+  .ks{display:flex}
   .app{column-gap:6px}
   .app .top{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding-left:4px}
   .app h3{line-height:20px}

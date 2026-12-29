@@ -1,5 +1,6 @@
 // Page test: loads index.html in jsdom with a fake Supabase client, signs in, and checks
-// what each tab shows. No network: the fake answers the six board_* reads.
+// what each tab shows. No network: the fake answers the six board_* reads and the one write,
+// board_apps_arrange. Dragging itself needs a real browser: here the arrow keys do the moving.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -52,7 +53,7 @@ function fakeSupabase(opts) {
       },
       signOut: async () => { calls.signOut++; session = null; return { error: null }; },
     },
-    rpc: async (name) => {
+    rpc: async (name, args) => {
       calls.rpc.push(name);
       if (!session) return { data: null, error: { code: '42501', message: 'not allowed' } };
       if (opts.member === false) return { data: null, error: { code: '42501', message: 'not allowed' } };
@@ -62,6 +63,11 @@ function fakeSupabase(opts) {
       if (name === 'board_news') return { data: opts.data.news || { latest: null }, error: null };
       if (name === 'board_relay') return opts.relayError ? { data: null, error: opts.relayError } : { data: opts.data.relay || { members: [], pairs: [], flow: [] }, error: null };
       if (name === 'board_apps') return opts.appsError ? { data: null, error: opts.appsError } : { data: opts.data.apps || { apps: [], live: {} }, error: null };
+      if (name === 'board_apps_arrange') {
+        if (opts.save) { const answer = await opts.save(args); if (answer) return answer; }
+        opts.data.apps = { ...opts.data.apps, layout: JSON.parse(JSON.stringify(args.p_layout)) };
+        return { data: opts.data.apps.layout, error: null };
+      }
       return { data: null, error: { message: 'unknown' } };
     },
   };
@@ -73,6 +79,7 @@ async function boot(opts) {
   const dom = new JSDOM(html, { url: 'https://example.test/statusboard/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   if (opts.ua) Object.defineProperty(w.navigator, 'userAgent', { value: opts.ua });
+  if (opts.wide) w.matchMedia = (q) => ({ matches: /min-width/.test(q), addEventListener() {} });
   if (opts.tab) w.sessionStorage.setItem('sb-tab', opts.tab);
   const fake = fakeSupabase(opts);
   w.supabase = { createClient: () => fake.client };
@@ -1020,7 +1027,7 @@ test('Apps tab: first, open on start, a tile for each app with its status and a 
     assert.deepEqual([...trips.querySelectorAll('.ln')].map((l) => l.className), ['ln', 'ln off']);
     assert.equal(trips.className, 'app');
     // written over 30 days ago: dark, but the words and the button stay
-    assert.equal(photo.className, 'app off');
+    assert.equal(photo.className, 'app off first');
     assert.match(text(photo), /Out of date Old words\. .*May be out of date/);
     assert.ok(photo.querySelector('a.push'));
     // nothing to open: no link, an empty slot
@@ -1085,7 +1092,7 @@ test('Apps tab: a later failed read keeps the tiles and their links, all dark', 
   data.apps = sampleApps(Date.now());
   return page({ signedIn: true, data }, async ({ d, w }) => {
     w.supabase.createClient().rpc = async () => ({ data: null, error: { message: 'network' } });
-    d.querySelector('#a-fresh button').click();
+    [...d.querySelectorAll('#a-fresh button')].pop().click();
     await settle();
     assert.equal(tiles(d).length, 6);
     assert.ok(tiles(d).every((t) => t.classList.contains('off')));
@@ -1093,6 +1100,123 @@ test('Apps tab: a later failed read keeps the tiles and their links, all dark', 
     assert.match(text(d.getElementById('a-err')), /Showing what was read at/);
   });
 });
+
+// ---------- Apps tab: arranging ----------
+const fifteen = () => {
+  const some = (section, n) => Array.from({ length: n }, (_, i) => ({ id: `${section}-${i}`, name: `${section} ${i}`, section, link: 'https://example.test/', line: 'Opens a test page.' }));
+  const data = sampleData(Date.now());
+  data.apps = { live: {}, apps: [...some('lists', 6), ...some('apps', 9)] };
+  return data;
+};
+const names = (d) => tiles(d).map((t) => text(t.querySelector('h3')));
+const key = (d, id, k) => { const g = d.getElementById('grip-' + id); g.focus(); g.dispatchEvent(new d.defaultView.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
+
+test('Arrange: a grid of names and grips with nothing to open, kept for him when he presses Done', () => {
+  const data = fifteen();
+  return page({ signedIn: true, data, wide: true }, async ({ d, w, calls }) => {
+    assert.equal(d.getElementById('a-bar').hidden, true);
+    d.getElementById('a-arrange').click();
+    assert.equal(d.getElementById('a-bar').hidden, false);
+    assert.equal(d.querySelectorAll('#a-list a').length, 0);
+    assert.equal(d.querySelectorAll('#a-fresh button').length, 0);
+    assert.deepEqual([...d.querySelectorAll('.grp')].map((g) => [g.querySelectorAll('.cell').length, g.querySelectorAll('.plate').length]), [[12, 6], [15, 9]]);
+    assert.equal(d.getElementById('grip-apps-0').getAttribute('aria-label'), 'Move apps 0. apps, row 1, place 1. Use the arrow keys.');
+    key(d, 'apps-0', 'ArrowUp');
+    assert.equal(d.activeElement.id, 'grip-apps-0');
+    assert.equal(text(d.getElementById('a-say')), 'apps 0: lists, row 1, place 1.');
+    assert.match(text(d.getElementById('a-hint')), /^Not saved yet\./);
+    // a refresh while he is at it changes nothing on this tab
+    const plates = () => [...d.querySelectorAll('.plate h3')].map(text), before = plates();
+    d.dispatchEvent(new w.Event('visibilitychange'));
+    await settle();
+    assert.deepEqual(plates(), before);
+    assert.ok(!calls.rpc.includes('board_apps_arrange'));
+    d.getElementById('a-done').click();
+    await settle();
+    assert.equal(d.getElementById('a-bar').hidden, true);
+    assert.match(text(d.getElementById('a-fresh')), /^Order saved\. Checked /);
+    assert.deepEqual(data.apps.layout.map((s) => [s.name, s.across, s.rows.map((r) => r.length)]), [['lists', 6, [6, 1]], ['apps', 5, [4, 4]]]);
+    assert.deepEqual(names(d), ['apps 0', 'lists 0', 'lists 1', 'lists 2', 'lists 3', 'lists 4', 'lists 5', ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `apps ${i}`)]);
+    // the tiles that start a row there, and his order again after the next read
+    assert.deepEqual(tiles(d).filter((t) => t.classList.contains('first')).map((t) => text(t.querySelector('h3'))), ['apps 0', 'lists 5', 'apps 1', 'apps 5']);
+    [...d.querySelectorAll('#a-fresh button')].pop().click();
+    await settle();
+    assert.equal(names(d)[0], 'apps 0');
+    assert.match(text(d.getElementById('a-fresh')), /^Checked /);
+  });
+});
+
+test('Arrange: a save that fails says so, never looks saved, and keeps his order for another try', () => {
+  const data = fifteen();
+  const answers = [{ data: null, error: { message: 'network' } }, { data: null, error: { code: 'PGRST202', message: 'no such function' } }, { data: null, error: null }, { data: [], error: null }];
+  return page({ signedIn: true, data, save: () => answers.shift() }, async ({ d, calls }) => {
+    d.getElementById('a-arrange').click();
+    key(d, 'lists-0', 'ArrowRight');
+    for (let i = 0; i < 4; i++) {
+      d.getElementById('a-done').click();
+      assert.equal(text(d.getElementById('a-done')), 'Saving');
+      assert.equal(d.getElementById('grip-lists-0').disabled, true);
+      await settle();
+      assert.match(text(d.getElementById('a-bar-err')), /^Not saved\. Your order is still here/);
+      assert.equal(d.getElementById('a-bar').hidden, false);
+      assert.equal(text(d.querySelectorAll('.plate h3')[1]), 'lists 0');
+      assert.equal(d.getElementById('grip-lists-0').disabled, false);
+    }
+    assert.doesNotMatch(text(d.getElementById('a-fresh')), /saved/);
+    assert.equal(calls.signOut, 0);
+    d.getElementById('a-done').click();
+    await settle();
+    assert.equal(d.getElementById('a-bar-err').hidden, true);
+    assert.deepEqual(names(d).slice(0, 2), ['lists 1', 'lists 0']);
+  });
+});
+
+test('Arrange: Cancel forgets, Done with nothing moved writes nothing', () => page({ signedIn: true, data: fifteen() }, async ({ d, calls }) => {
+  const before = names(d);
+  d.getElementById('a-arrange').click();
+  key(d, 'apps-3', 'ArrowLeft');
+  d.getElementById('a-cancel').click();
+  assert.deepEqual(names(d), before);
+  d.getElementById('a-arrange').click();
+  d.getElementById('a-done').click();
+  await settle();
+  assert.deepEqual(names(d), before);
+  assert.ok(!calls.rpc.includes('board_apps_arrange'));
+  assert.ok(d.querySelectorAll('#a-list a.push').length);
+}));
+
+test('Arrange: a read that set out before the save does not bring the old order back', () => {
+  const data = fifteen();
+  return page({ signedIn: true, data }, async ({ d, w }) => {
+    const client = w.supabase.createClient(), real = client.rpc;
+    let let_go;
+    const old = { data: { ...data.apps }, error: null };
+    client.rpc = async (name, args) => { if (name !== 'board_apps') return real(name, args); await new Promise((r) => { let_go = r; }); return old; };
+    [...d.querySelectorAll('#a-fresh button')].pop().click();
+    d.getElementById('a-arrange').click();
+    key(d, 'lists-0', 'ArrowRight');
+    d.getElementById('a-done').click();
+    await settle();
+    assert.equal(names(d)[1], 'lists 0');
+    let_go();
+    await settle();
+    assert.equal(names(d)[1], 'lists 0');
+  });
+});
+
+test('Arrange: in a row, 4, 5 or 6, as he says; signing out ends it', () => page({ signedIn: true, data: fifteen(), wide: true }, async ({ d }) => {
+  d.getElementById('a-arrange').click();
+  const on = () => [...d.querySelectorAll('.ks [aria-pressed=true]')].map((b) => b.id);
+  assert.deepEqual(on(), ['k-0-6', 'k-1-5']);
+  d.getElementById('k-0-4').click();
+  assert.deepEqual(on(), ['k-0-4', 'k-1-5']);
+  assert.equal(d.activeElement.id, 'k-0-4');
+  assert.equal(d.querySelector('.grp').className, 'grp x4');
+  d.getElementById('signout').click();
+  await settle();
+  assert.equal(d.getElementById('a-bar').hidden, true);
+  assert.equal(d.body.classList.contains('arranging'), false);
+}));
 
 test('a reload stays on the tab in use; it is kept for this window only', async () => {
   const data = sampleData(Date.now());

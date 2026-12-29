@@ -741,13 +741,15 @@
   }
   // res is board_apps' answer, progress and news the other tabs' own reads, cut the tabs whose last
   // read failed. here: rig and rigAt, the Rig tab's read and when, and windows, true on a Windows
-  // computer. Gives the sections in order, each with its tiles.
+  // computer. Gives the sections in Gary's order, each with its rows of ids, how many tiles go across,
+  // and its tiles; first is true on a tile that starts a row. A section can be empty.
   function appsView(res, progress, news, cut, now, here = {}) {
     const live = (res && res.live) || {};
-    const sections = [], byName = {};
+    const byId = Object.create(null);
     let dark = 0, total = 0;
-    (res && Array.isArray(res.apps) ? res.apps : []).forEach((a) => {
-      if (!a || !a.id) return;
+    const known = (res && Array.isArray(res.apps) ? res.apps : []).filter((a) => a && a.id)
+      .map((a) => ({ ...a, id: str(a.id, 40), section: str(a.section, 40) || 'Other' }));
+    known.forEach((a) => {
       const lines = [writtenLine(a, now, !!cut.apps)];
       if (a.live === 'news') lines.push(newsLine(news, now, !!cut.news));
       else if (a.live === 'rig') lines.push(rigLine(here.rig, here.rigAt, now, !!cut.rig));
@@ -757,23 +759,127 @@
       if (!shown.length) shown.push({ text: 'No status written yet.', meta: '', off: true });
       const best = shown.filter((l) => !l.off).sort((x, y) => LAMPS.indexOf(x.lamp) - LAMPS.indexOf(y.lamp))[0];
       const link = (here.windows && rigLink(a.rig_link)) || safeLink(a.link);
-      const name = str(a.section, 40) || 'Other';
-      if (!byName[name]) sections.push(byName[name] = { name, apps: [] });
-      byName[name].apps.push({
-        id: str(a.id, 40), name: str(a.name, 40) || str(a.id, 40), link, rigOnly: !!link && link.startsWith('http:'), noLink: str(a.no_link, 20) || 'No link yet',
+      byId[a.id] = {
+        id: a.id, name: str(a.name, 40) || a.id, link, rigOnly: !!link && link.startsWith('http:'), noLink: str(a.no_link, 20) || 'No link yet',
         lines: shown, lamp: best ? best.lamp : 'off', word: best ? best.word : shown.some((l) => l.old) ? 'Out of date' : 'No reading',
-      });
+      };
       total++;
       if (!best) dark++;
     });
+    const sections = layoutOf(known, res && res.layout).map((s) => ({ ...s, apps: s.rows.flatMap((r) => r.map((id, i) => ({ ...byId[id], first: !i }))) }));
     return { sections, total, dark };
   }
 
-  // How many of a section's n tiles go across on a wide screen: 4, 5 or 6, whichever takes the fewest
+  // ---------- Apps: which tile goes where (Gary, 29/12/26: "a grid that i can rearrange") ----------
+  // A layout is a list of sections, each { name, across, rows }: rows of tile ids, at most across (4, 5
+  // or 6) in a row on a wide screen. A row may be short, since Gary says what sits in a row and no
+  // rule fills it up. Narrower screens show the same order and take no notice of the rows.
+  const ACROSS = [4, 5, 6];
+  // How many of a section's n tiles go across until he says otherwise: whichever takes the fewest
   // rows, and of those the fewest across, since a wider tile is easier to read.
   function across(n) {
-    return [4, 5, 6].reduce((best, k) => (Math.ceil(n / k) < Math.ceil(n / best) ? k : best));
+    return ACROSS.reduce((best, k) => (Math.ceil(n / k) < Math.ceil(n / best) ? k : best));
   }
+  const chunk = (ids, k) => Array.from({ length: Math.ceil(ids.length / k) }, (_, i) => ids.slice(i * k, i * k + k));
+  // apps: the tiles in the board's order, saved: the layout Gary saved, or nothing. A tile that his
+  // layout does not know goes to the end of its own section, and a section it does not know to the end
+  // of the page, so a new app always shows. A tile that is gone from the board leaves no hole.
+  function layoutOf(apps, saved) {
+    const left = new Map(apps.map((a) => [a.id, a]));
+    const out = (Array.isArray(saved) ? saved : []).filter((s) => s && s.name && Array.isArray(s.rows)).map((s) => {
+      const k = ACROSS.includes(s.across) ? s.across : 0;
+      const rows = s.rows.map((r) => (Array.isArray(r) ? r : []).filter((id) => left.delete(id))).filter((r) => r.length);
+      return { name: str(s.name, 40), across: k || across(rows.flat().length), rows };
+    });
+    const had = out.length;
+    [...left.values()].forEach((a) => {
+      let s = out.find((x) => x.name === a.section);
+      if (!s) out.push(s = { name: a.section, across: 0, rows: [] });
+      const last = s.rows[s.rows.length - 1];
+      if (last && (!s.across || last.length < s.across)) last.push(a.id); else s.rows.push([a.id]);
+    });
+    out.slice(had).forEach((s) => { const ids = s.rows.flat(); s.across = across(ids.length); s.rows = chunk(ids, s.across); });
+    out.forEach((s) => { s.rows = s.rows.flatMap((r) => chunk(r, s.across)); });
+    return out;
+  }
+  const copy = (lay) => lay.map((s) => ({ ...s, rows: s.rows.map((r) => r.slice()) }));
+  const tidy = (lay) => lay.map((s) => ({ ...s, rows: s.rows.filter((r) => r.length) }));
+  // Where a tile is: section s, row r, place c in the row, and i, its place in the section.
+  function whereIs(lay, id) {
+    for (let s = 0; s < lay.length; s++) {
+      for (let r = 0, i = 0; r < lay[s].rows.length; i += lay[s].rows[r].length, r++) {
+        const c = lay[s].rows[r].indexOf(id);
+        if (c >= 0) return { s, r, c, i: i + c };
+      }
+    }
+    return null;
+  }
+  // Puts the tile at place c of row r. A row that gets one too many hands its last tile to the next.
+  function put(sec, id, r, c) {
+    for (let give = id, at = c; give !== undefined; r++, at = 0) {
+      while (sec.rows.length <= r) sec.rows.push([]);
+      const row = sec.rows[r];
+      row.splice(Math.min(at, row.length), 0, give);
+      give = row.length > sec.across ? row.pop() : undefined;
+    }
+  }
+  // The layout with the tile dropped on a cell of the grid. A row left empty stays, so nothing else
+  // moves while he is still dragging; tidy takes it away once he lets go. lay itself is not changed.
+  function moveTo(lay, id, s, r, c) {
+    const out = copy(lay), from = whereIs(out, id);
+    if (!from || !out[s]) return out;
+    out[from.s].rows[from.r].splice(from.c, 1);
+    put(out[s], id, Math.min(Math.max(0, r), lay[s].rows.length), Math.max(0, c));
+    return out;
+  }
+  // True when the rows simply follow on, each full but the last: he has cut none of them short.
+  const flows = (sec) => sec.rows.slice(0, -1).every((r) => r.length === sec.across);
+  // The same on a screen that takes no notice of rows: the tile becomes number i of the section. There
+  // he can't see what it does to the rows, so a section whose rows follow on keeps doing so.
+  function moveToPlace(lay, id, s, i) {
+    const out = copy(lay), from = whereIs(out, id);
+    if (!from || !out[s] || (from.s === s && from.i === i)) return out;
+    out[from.s].rows[from.r].splice(from.c, 1);
+    const rest = out[s].rows.flat(), n = Math.min(Math.max(0, i), rest.length);
+    // Next to the tile it was dropped on: after it when he moves down the section, before it when up.
+    const after = n === rest.length || (from.s === s && n > from.i);
+    const by = rest.length && whereIs(out, rest[after ? n - 1 : n]);
+    if (by) put(out[s], id, by.r, by.c + (after ? 1 : 0)); else put(out[s], id, 0, 0);
+    [from.s, s].forEach((x) => { if (flows(lay[x])) out[x].rows = chunk(out[x].rows.flat(), out[x].across); });
+    return out;
+  }
+  // Another number across. Rows that simply follow on are filled up again; rows he has cut short stay
+  // as they are, and one that is now too long goes on in the next.
+  function setAcross(lay, s, k) {
+    const out = copy(lay), sec = out[s];
+    if (!sec || !ACROSS.includes(k)) return out;
+    sec.rows = flows(sec) ? chunk(sec.rows.flat(), k) : sec.rows.flatMap((r) => chunk(r, k));
+    sec.across = k;
+    return out;
+  }
+  // Where an arrow key takes the tile, as a new layout, or null at the edge. cols: how many go across
+  // on this screen, or 0 when it is wide enough for the rows. Past the end of a section is the next.
+  function moveByKey(lay, id, key, cols) {
+    const at = whereIs(lay, id);
+    if (!at) return null;
+    const { s, r, c, i } = at, rows = lay[s].rows, back = key === 'ArrowLeft' || key === 'ArrowUp';
+    const size = (x) => lay[x].rows.flat().length;
+    if (!cols) {
+      if (key === 'ArrowLeft' && c) return moveTo(lay, id, s, r, c - 1);
+      if (key === 'ArrowRight' && c < rows[r].length - 1) return moveTo(lay, id, s, r, c + 1);
+      if (key === 'ArrowLeft' && r) return moveTo(lay, id, s, r - 1, rows[r - 1].length === lay[s].across ? rows[r - 1].length - 1 : rows[r - 1].length);
+      if (key === 'ArrowUp' && r) return moveTo(lay, id, s, r - 1, c);
+      if (!back && (r < rows.length - 1 || rows[r].length > 1)) return moveTo(lay, id, s, r + 1, key === 'ArrowDown' ? c : 0);
+      if (back && s) return moveTo(lay, id, s - 1, Math.max(0, lay[s - 1].rows.length - 1), key === 'ArrowUp' ? c : lay[s - 1].across);
+      return !back && lay[s + 1] ? moveTo(lay, id, s + 1, 0, key === 'ArrowDown' ? c : 0) : null;
+    }
+    const n = size(s), step = i + (key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : back ? -cols : cols);
+    const to = step >= n && Math.floor(i / cols) < Math.floor((n - 1) / cols) ? n - 1 : step;
+    if (to >= 0 && to < n) return moveToPlace(lay, id, s, to);
+    if (back) return s ? moveToPlace(lay, id, s - 1, size(s - 1)) : null;
+    return lay[s + 1] ? moveToPlace(lay, id, s + 1, 0) : null;
+  }
+  const sameLayout = (a, b) => JSON.stringify(a.map((s) => [s.name, s.across, s.rows])) === JSON.stringify(b.map((s) => [s.name, s.across, s.rows]));
 
   // A bare name signs in as that person's aichat login, as aichat does: gary -> garyaichat@travelboard.local.
   function loginEmail(name) {
@@ -792,7 +898,8 @@
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
     sideOf, relayView, relayFind,
-    LINE_OLD, appsView, across, rigLink, onWindows,
+    LINE_OLD, appsView, rigLink, onWindows,
+    ACROSS, across, layoutOf, whereIs, moveTo, moveToPlace, moveByKey, setAcross, tidy, sameLayout,
     loginEmail,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
