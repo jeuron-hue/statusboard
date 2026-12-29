@@ -121,11 +121,19 @@ a.push:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
 /* arranging the tiles: a cell for every place, empty ones as slots cut in the wall, and in each a small
    plate with a name and a grip. All of one height, so the grid stays put under his hand. The cell a
    plate will snap into is lit. The bar with Done stays at the bottom of the window */
-.ahead{display:flex;align-items:center;gap:12px}
-.ahead h2{flex:1}
-.ks{display:none;align-items:center;gap:4px;font-size:13px;line-height:18px;color:var(--wall-muted)}
+.ahead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-height:34px}
+.ahead h2{flex:1 1 auto;overflow-wrap:anywhere}
+.ahead .none{font-size:13px;line-height:18px;color:var(--wall-muted)}
+.ahead button{min-height:34px;min-width:36px;padding:0 10px;font:700 16px/16px var(--font-plate)}
+/* the box for a section's name: on a line of its own on a phone */
+.namer{flex:1 1 300px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:5px 0}
+.namer label{flex:0 0 auto;font-weight:700}
+.namer input{flex:1 1 180px;max-width:420px;min-height:44px;padding:0 12px;font:16px var(--font-sans);color:var(--plate-ink);background:var(--black);border:2px solid;border-color:var(--steel-lo) var(--steel-hi) var(--steel-hi) var(--steel-lo);border-radius:3px}
+.namer button{min-height:44px;min-width:62px}
+.namer .err{flex:1 0 100%;margin:0}
+.ks{display:none;align-items:center;gap:4px;margin-left:12px;font-size:13px;line-height:18px;color:var(--wall-muted)}
 .ks span{margin-right:4px}
-.ks button{min-height:34px;min-width:36px;padding:0 6px;font:700 16px/16px var(--font-plate)}
+.ks button{padding:0 6px}
 .ks button[aria-pressed=true]{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
 .cell{position:relative;height:56px;border:2px dashed var(--wall-muted);border-radius:4px}
 .cell:has(.plate:not(.held)){border-color:transparent}
@@ -137,7 +145,7 @@ a.push:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
 .lift{position:fixed;inset:0 auto auto 0;z-index:8;cursor:grabbing;pointer-events:none;outline:3px solid var(--black)}
 .bar{position:sticky;bottom:0;z-index:7;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;padding:8px 8px 8px 14px;background:var(--band);color:var(--band-ink);border-radius:4px}
 .bar p{flex:1 1 100px;margin:0;font-size:14px;line-height:18px}
-.bar button:disabled,.ks button:disabled,.grip:disabled{opacity:.55;cursor:default}
+.bar button:disabled,.ahead button:disabled,.grip:disabled{opacity:.55;cursor:default}
 .bar .err{flex:1 0 100%;order:-1}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* a new version waits with its button until he is done moving tiles */
@@ -404,6 +412,11 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
   .tabs{display:flex;gap:6px}
   .tabs [role=tab]{flex:1 1 auto;width:auto;font-size:16px;padding:4px 2px;white-space:nowrap}
   .count{padding:0 5px}
+  .bar{padding:8px}
+  .bar p{flex-basis:100%}
+  #a-add{flex:1}
+  .namer label,.ahead .none{flex-basis:100%}
+  .ahead .none{order:1}
 }
 /* the Apps tab's columns: see .grp */
 @media(min-width:600px){.set{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -5,7 +5,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.16.0';
+  const APP_VERSION = '0.17.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -109,7 +109,9 @@
   // Cancel forgets it. The rules for what goes where are in L (moveTo and the rest).
   // arr holds the whole of it while it lasts, and nothing on the page changes the order until Done:
   //   lay the order as it stands, was the order at the start, names each tile's name,
-  //   saving true while the board is asked to keep it, drag the plate in his hand.
+  //   saving true while the board is asked to keep it, drag the plate in his hand,
+  //   given the sections the board names, edit the section name he is typing: { at, text, err }, where
+  //   at is its place on the page, or -1 for a new one.
   let arr = null, orderSaved = false, arranged = 0;
   const WIDE = window.matchMedia ? window.matchMedia('(min-width:1260px)') : { matches: false };
   const calm = () => !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -119,7 +121,7 @@
   function startArranging() {
     const v = viewApps();
     const lay = v.sections.map((s) => ({ name: s.name, across: s.across, rows: s.rows }));
-    arr = { lay, was: lay, names: Object.fromEntries(v.sections.flatMap((s) => s.apps.map((a) => [a.id, a.name]))), saving: false, drag: null };
+    arr = { lay, was: lay, names: Object.fromEntries(v.sections.flatMap((s) => s.apps.map((a) => [a.id, a.name]))), saving: false, drag: null, given: new Set(v.given), edit: null };
     orderSaved = false;
     document.body.classList.add('arranging');
     $('a-fresh').querySelectorAll('button').forEach((b) => b.remove());
@@ -149,12 +151,88 @@
     grip.setAttribute('aria-label', `Move ${arr.names[id]}. ${placeText(id)}. Use the arrow keys.`);
     return add(p, el('h3', 'name', arr.names[id]), grip);
   }
+  // A small button in a section's heading.
+  function small(id, word, label, press) {
+    const b = el('button', null, word);
+    b.type = 'button'; b.id = id; b.disabled = arr.saving;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', press);
+    return b;
+  }
+  // The box he types a section's name in. What he typed stays while he moves tiles meanwhile.
+  function nameBox() {
+    const fresh = arr.edit.at < 0, box = el('div', 'namer'), input = el('input'), words = el('label', null, fresh ? 'Name of the new section' : 'New name');
+    input.id = 'sec-input'; input.type = 'text'; input.maxLength = L.NAME_MOST; input.autocomplete = 'off'; input.enterKeyHint = 'done';
+    input.value = arr.edit.text; input.disabled = arr.saving;
+    words.htmlFor = input.id;
+    input.addEventListener('input', () => { arr.edit.text = input.value; arr.edit.err = ''; showErr('sec-err', ''); });
+    input.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); keepName(); }
+      if (e.key === 'Escape') { e.preventDefault(); closeName(); }
+    });
+    const err = el('p', 'err', arr.edit.err);
+    err.id = 'sec-err'; err.hidden = !arr.edit.err;
+    err.setAttribute('role', 'alert');
+    input.setAttribute('aria-describedby', err.id);
+    return add(box, words, input, small('sec-keep', fresh ? 'Add' : 'Rename', fresh ? 'Add this section' : 'Rename to this name', keepName), small('sec-back', 'Back', 'Back, leave it as it was', closeName), err);
+  }
+  function openName(at, text) {
+    arr.edit = { at, text, err: '' };
+    drawArranging();
+    $('sec-input').focus();
+    $('sec-input').select();
+    $('sec-input').scrollIntoView({ block: 'center' });
+  }
+  function closeName() {
+    const { at } = arr.edit;
+    arr.edit = null;
+    drawArranging();
+    $(at < 0 ? 'a-add' : `sec-name-${at}`).focus();
+  }
+  // True when the name is taken over. It joins the order on the screen, and is kept with it at Done.
+  function keepName() {
+    const { at, text } = arr.edit, err = L.nameTrouble(arr.lay, at, text);
+    if (err) { arr.edit.err = err; showErr('sec-err', err); $('sec-input').focus(); return false; }
+    arr.lay = at < 0 ? L.addSection(arr.lay, text) : L.renameSection(arr.lay, at, text);
+    arr.edit = null;
+    const now = at < 0 ? arr.lay.length - 1 : at, { name } = arr.lay[now];
+    changed(`sec-name-${now}`);
+    if ($(`sec-up-${now}`)) $(`sec-up-${now}`).closest('.grp').scrollIntoView({ block: 'center' });
+    say(at < 0 ? `Section ${name} added. Drag tiles into it.` : `Section renamed to ${name}.`);
+    return true;
+  }
+  $('a-add').addEventListener('click', () => { if (arr && !arr.saving) openName(-1, ''); });
+
   // The grid. Every section has cells for a row more than it uses, or one cell more on a narrow
   // screen, so there is always room for another plate and the grid stays put while one is moved.
   function drawArranging() {
     const box = clear($('a-list'));
     arr.lay.forEach((s, at) => {
-      const grp = el('div', 'grp x' + s.across), head = add(el('div', 'ahead'), el('h2', null, s.name)), set = el('div', 'set cells');
+      const grp = el('div', 'grp x' + s.across), head = el('div', 'ahead'), set = el('div', 'set cells');
+      const size = s.rows.flat().length;
+      if (arr.edit && arr.edit.at === at) add(head, nameBox());
+      else {
+        add(head, el('h2', null, s.name), !size && el('span', 'none', 'Shows once it has a tile'));
+        // The board puts a new app in the section it names, so a section of the board's keeps its name.
+        // One he made he can rename, and take away while it is empty.
+        if (!arr.given.has(s.name)) {
+          add(head, small(`sec-name-${at}`, 'Rename', `Rename ${s.name}`, () => openName(at, s.name)));
+          if (!size) add(head, small(`sec-off-${at}`, 'Remove', `Remove ${s.name}`, () => { arr.lay = L.removeSection(arr.lay, at); arr.edit = null; changed('a-add'); say(`${s.name} removed.`); }));
+        }
+      }
+      [[-1, '\u2191', 'up'], [1, '\u2193', 'down']].forEach(([by, sign, word]) => {
+        const b = small(`sec-${word}-${at}`, sign, `Move ${s.name} ${word}`, () => {
+          arr.lay = L.moveSection(arr.lay, at, by);
+          if (arr.edit && arr.edit.at >= 0) arr.edit = null;
+          const now = at + by, end = now === 0 || now === arr.lay.length - 1;
+          changed(end ? `sec-${by < 0 ? 'down' : 'up'}-${now}` : `sec-${word}-${now}`);
+          say(`${s.name} is section ${now + 1} of ${arr.lay.length}.`);
+          $(`sec-${word}-${now}`).closest('.grp').scrollIntoView({ block: 'nearest' });
+        });
+        b.disabled = b.disabled || !arr.lay[at + by];
+        add(head, b);
+      });
       const pickK = el('div', 'ks');
       pickK.setAttribute('role', 'group');
       pickK.setAttribute('aria-label', `${s.name}: tiles in a row`);
@@ -166,7 +244,7 @@
         b.addEventListener('click', () => { arr.lay = L.setAcross(arr.lay, at, k); changed(b.id); });
         add(pickK, b);
       });
-      const n = WIDE.matches ? (s.rows.length + 1) * s.across : s.rows.flat().length + 1;
+      const n = WIDE.matches ? (s.rows.length + 1) * s.across : size + 1;
       for (let i = 0; i < n; i++) {
         const c = el('div', 'cell');
         Object.assign(c.dataset, WIDE.matches ? { s: at, r: Math.floor(i / s.across), c: i % s.across } : { s: at, i });
@@ -174,12 +252,14 @@
       }
       add(box, add(grp, add(head, pickK), set));
     });
+    if (arr.edit && arr.edit.at < 0) add(box, add(el('div', 'grp'), add(el('div', 'ahead'), nameBox())));
     const plates = {};
     arr.lay.forEach((s) => s.rows.flat().forEach((id) => { plates[id] = plate(id); }));
     fill(arr.lay, plates);
     arr.plates = plates;
     const dirty = !L.sameLayout(arr.lay, arr.was);
     $('a-done').disabled = $('a-cancel').disabled = arr.saving;
+    $('a-add').disabled = arr.saving || !!(arr.edit && arr.edit.at < 0);
     $('a-done').textContent = arr.saving ? 'Saving' : 'Done';
     $('a-hint').textContent = arr.saving ? 'Saving the order.' : dirty ? 'Not saved yet. Press Done to keep this order.' : 'Drag a tile by its grip. It snaps into place.';
   }
@@ -330,6 +410,8 @@
   $('a-done').addEventListener('click', async () => {
     if (!arr || arr.saving) return;
     endDrag(true);
+    // A name still in its box counts: nothing he typed is lost, and one that can't be used stops here.
+    if (arr.edit && arr.edit.text.trim()) { if (!keepName()) { $('sec-input').scrollIntoView({ block: 'center' }); return; } } else arr.edit = null;
     const mine = arr;
     if (!L.sameLayout(mine.lay, mine.was)) {
       mine.saving = true;

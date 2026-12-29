@@ -2,7 +2,7 @@
 
 A small phone app that shows five things at a glance:
 
-- **Apps**: a tile for each of Gary's apps, lists and pages, with one or two sentences on how it stands and a button that opens it. Arrange lets you drag the tiles into your own order.
+- **Apps**: a tile for each of Gary's apps, lists and pages, with one or two sentences on how it stands and a button that opens it. Arrange lets you drag the tiles into your own order and sections.
 - **Progress**: how each of Gary's projects stands (needs you, blocked, on track, idle), with what is next and when it was last updated.
 - **Rig**: who has the shared rig now, when each job was last seen alive, what is booked next, and any booking that waits on Gary. Claude work on the rig shares the table, one line for each piece of work: who does it, who has the baton now and since when. The table has three sections: Baton (what runs now), Queued and Finished.
 - **News**: the morning headlines the rig news feeder read, site by site, with a breach watch list on top.

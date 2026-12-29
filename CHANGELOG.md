@@ -2,6 +2,15 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.17.0, 29/12/26 2052 hrs, Apps tab
+- You add sections yourself. While arranging, Add a section asks for a name, and the new section is there at once to drag tiles into, on the computer and the phone.
+- A section you made can be renamed, and removed while it is empty. Any section can move up or down with its arrows.
+- A name that is empty, too long or already in use is refused, and the page says why. A section with no tiles shows only while arranging.
+- "Lists and pages" and "Apps" keep their names, since that is how a new app finds its place. Emptied, they don't show either.
+- As before, nothing is kept until Done, and the order you saved stays as it is. No change to the database.
+- The note on migration 0014 now says that it is applied.
+- Tests for adding, naming, moving and removing sections.
+
 ## v0.16.0, 29/12/26 1944 hrs, Apps tab
 - You arrange the tiles yourself. Arrange, beside Refresh, turns the Apps tab into a grid: drag a tile by its grip and it snaps into a place, while the others make room. Done keeps the order, Cancel forgets it.
 - The order is kept with your sign-in, so the rig and the phone show the same one.

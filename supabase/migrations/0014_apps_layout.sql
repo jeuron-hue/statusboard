@@ -1,6 +1,6 @@
 -- statusboard 0014: Gary arranges the tiles of the Apps tab himself (his ask, 29/12/26: "a grid that
 -- i can rearrange the cards on the apps tab myself. so the cards snap into place").
--- Not applied yet when this was written: it goes in with v0.16.0, before the page does.
+-- Applied 29/12/26 by the localllm-worldsim channel, before the page of v0.16.0 went live.
 --
 -- In plain words:
 --   * board.apps_layout holds one layout for each member: the sections in order, how many tiles go
