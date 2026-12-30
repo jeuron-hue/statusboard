@@ -1,5 +1,6 @@
 -- statusboard 0016: Gary marks a notice on the Progress tab as done (his ask, 30/12/26: "i would like
 -- to have a button to mark the item done").
+-- Applied 30/12/26 by the localllm-worldsim channel, before the page of v0.19.0 went live.
 --
 -- In plain words:
 --   * Drop says: stop raising this, I don't want it. Done says: I did this. Both are the same kind of

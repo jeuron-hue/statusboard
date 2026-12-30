@@ -10,7 +10,7 @@ Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes".
 - Done covers the big line of a card only, as Drop does. If the card changed since the page read it, or the board does not answer, nothing is marked and the card says so.
 - A tile on the Apps tab that shows such a card says "Done".
 - Mended for both buttons: a notice that was seen, put back, pressed again and undone before the next scan now still reaches whoever posts it as put back.
-- Database: migration 0016 (the same table, with done told apart from dropped, and one press more for the page). It has to be applied before a notice can be marked done. The drops made so far stay as they are.
+- Database: migration 0016 (the same table, with done told apart from dropped, and one press more for the page). It is applied. The drops made so far stay as they are.
 - The note on migration 0015 now says that it is applied.
 - Tests for marking done, undoing, putting back and a press that is not kept.
 
