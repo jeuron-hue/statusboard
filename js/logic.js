@@ -8,6 +8,9 @@
 // drop with the card. A card is dropped while its words are the ones he dropped (on_card, worked out by
 // the database). It is then in none of the counts and lists, only in the Dropped section, until its
 // writer puts up another line. A drop stays listed there a while, with whether a writer has seen it.
+// Done (30/12/26) is the same press with another meaning, he did it instead of he does not want it,
+// and has a section of its own. More of those come in, so the ones that are over fold there: a writer
+// has seen it and the card has other words.
 // Rig rules come from the Rig booking board page (15/12/26): claims lines become bookings
 // keyed project|job; status cancelled, done, stale (no end 1 h past eta_end), running, booked;
 // live bookings sorted by start; finished ones folded under Finished. The rig's end and
@@ -48,7 +51,8 @@
 // are the line its own project wrote, then a sentence made here from the app's own figures, the
 // morning's news or its Progress card. Each line says when it is from. A line is dark, never calm,
 // when its read failed or it is old: a written one after 30 days, a card by the Progress rule, news
-// from before today. So is a card whose notice he dropped, though that is no missing reading.
+// from before today. So is a card whose notice he dropped or marked done, though that is no missing
+// reading.
 // A written line with no version and no waiting test only says what the tile opens:
 // it does not age and shows no writer or date. The word Tested is never used, since nobody told us of
 // a test. The tile's lamp is the most pressing of its lit lines; with none lit it is out.
@@ -145,14 +149,15 @@
       source: d.source ? String(d.source).slice(0, 60) : '',
       order: Number.isFinite(d.order) ? d.order : 99,
       link: typeof d.link === 'string' && d.link.length <= 200 && LINK_OK.test(d.link) ? d.link : '',
-      raw: typeof d.next === 'string' ? d.next : '', // uncut: what the board compares a drop with
+      raw: typeof d.next === 'string' ? d.next : '', // uncut: what the board compares a press with
       drops: (Array.isArray(d.drops) ? d.drops : []).filter((x) => x && Number.isInteger(x.id)).map((x) => ({
         id: x.id, words: String(x.words || '').slice(0, 240), source: String(x.source || '').slice(0, 60), at: t(x.at),
-        back: x.put_back === true, here: x.on_card === true, seenBy: String(x.seen_by || '').slice(0, 60), seenAt: t(x.seen_at),
+        done: x.done === true, back: x.put_back === true, here: x.on_card === true, seenBy: String(x.seen_by || '').slice(0, 60), seenAt: t(x.seen_at),
       })),
     };
   }
-  const droppedAs = (r) => r.drops.find((x) => x.here && !x.back) || null;
+  // The press that took this card's notice off the lists, Drop or Done, or null.
+  const pressedAs = (r) => r.drops.find((x) => x.here && !x.back) || null;
   function areaSort(a, b) {
     const s = STATE[a.state][1] - STATE[b.state][1];
     if (s) return s;
@@ -163,17 +168,19 @@
   const isStale = (r, now) => r.state !== 'idle' && Number.isFinite(r.updated) && now - r.updated > PROGRESS_STALE;
   function progressView(rows, now) {
     const all = rows.map(cleanArea).sort(areaSort);
-    const sorted = all.filter((r) => !droppedAs(r));
+    const sorted = all.filter((r) => !pressedAs(r));
     // One he put back is listed only while the card lacks its words. Once it has them, the card says it.
     const newest = (x) => (Number.isFinite(x.at) ? x.at : 0);
-    const dropped = all.flatMap((r) => r.drops.filter((x) => !(x.back && x.here)).map((x) => ({ ...x, area: r }))).sort((a, b) => newest(b) - newest(a) || b.id - a.id);
+    const away = all.flatMap((r) => r.drops.filter((x) => !(x.back && x.here)).map((x) => ({ ...x, area: r }))).sort((a, b) => newest(b) - newest(a) || b.id - a.id);
+    const done = away.filter((x) => x.done), over = (x) => !x.back && !x.here && Number.isFinite(x.seenAt);
     const live = sorted.filter((r) => r.state !== 'idle');
     const idle = sorted.filter((r) => r.state === 'idle');
     const needs = sorted.filter((r) => r.state === 'needs_you');
     const blocked = sorted.filter((r) => r.state === 'blocked');
     const dated = live.filter((r) => Number.isFinite(r.due) && r.due >= now - DAY).sort((a, b) => a.due - b.due);
     const latest = all.map((r) => r.updated).filter(Number.isFinite);
-    return { live, idle, needs, blocked, next: dated[0] || null, latest: latest.length ? Math.max(...latest) : NaN, count: all.length, dropped };
+    return { live, idle, needs, blocked, next: dated[0] || null, latest: latest.length ? Math.max(...latest) : NaN, count: all.length,
+      dropped: away.filter((x) => !x.done), done, doneNow: done.filter((x) => !over(x)), doneOver: done.filter(over) };
   }
   const dueText = (r) => (r.dueTime ? dt(r.due) : dstr(r.due));
 
@@ -723,8 +730,11 @@
     if (!Array.isArray(rows)) return NOT_READ;
     const raw = rows.find((r) => r && r.id === id);
     if (!raw) return { text: 'No Progress card for this yet.', meta: '', off: true };
-    const r = cleanArea(raw), old = isStale(r, now), drop = droppedAs(r);
-    if (drop) return { text: 'You dropped its notice. No new one yet.', meta: `Progress card${Number.isFinite(drop.at) ? `, dropped ${dt(drop.at)}` : ''}`, off: true, dropped: !cut };
+    const r = cleanArea(raw), old = isStale(r, now), away = pressedAs(r);
+    if (away) {
+      const how = away.done ? 'done' : 'dropped';
+      return { text: `${away.done ? 'You marked its notice done.' : 'You dropped its notice.'} No new one yet.`, meta: `Progress card${Number.isFinite(away.at) ? `, ${how} ${dt(away.at)}` : ''}`, off: true, away: cut ? '' : away.done ? 'Done' : 'Dropped' };
+    }
     return {
       text: r.next || 'Nothing noted.', meta: Number.isFinite(r.updated) ? `Progress card, ${dt(r.updated)}` + (old ? '. May be out of date' : '') : 'Progress card',
       old, off: old || cut, lamp: CARD_LAMP[r.state], word: STATE[r.state][0],
@@ -778,10 +788,10 @@
       const link = (here.windows && rigLink(a.rig_link)) || safeLink(a.link);
       byId[a.id] = {
         id: a.id, name: str(a.name, 40) || a.id, link, rigOnly: !!link && link.startsWith('http:'), noLink: str(a.no_link, 20) || 'No link yet',
-        lines: shown, lamp: best ? best.lamp : 'off', word: best ? best.word : shown.some((l) => l.old) ? 'Out of date' : shown.some((l) => l.dropped) ? 'Dropped' : 'No reading',
+        lines: shown, lamp: best ? best.lamp : 'off', word: best ? best.word : shown.some((l) => l.old) ? 'Out of date' : (shown.find((l) => l.away) || { away: 'No reading' }).away,
       };
       total++;
-      if (!best && !shown.some((l) => l.dropped)) dark++;
+      if (!best && !shown.some((l) => l.away)) dark++;
     });
     const sections = layoutOf(known, res && res.layout).map((s) => ({ ...s, apps: s.rows.flatMap((r) => r.map((id, i) => ({ ...byId[id], first: !i }))) }));
     return { sections, total, dark, given: [...new Set(known.map((a) => a.section))] };
@@ -931,7 +941,7 @@
   const api = {
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
-    cleanArea, areaSort, isStale, droppedAs, progressView, dueText,
+    cleanArea, areaSort, isStale, pressedAs, progressView, dueText,
     bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, jobWaits, agoText, pname, plateOf,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,

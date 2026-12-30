@@ -212,15 +212,21 @@ details[open]>summary{background:radial-gradient(ellipse at center,var(--lit-mid
 .meta .old{color:var(--watch);font-weight:700}
 .row.needs_you :is(.detail,.meta,.who,.due,.old){color:var(--l-ink)}
 .row > .err{align-self:stretch;margin:4px 0 8px}
-/* the way in on the left, Drop at the far end, so one is not pressed for the other */
+/* the way in on the left with Done beside it, Drop at the far end, so one is not pressed for the
+   other. They differ in form too: Done is a full key with a tick, Drop an outline. In a narrow card
+   the way in has a line of its own, or Drop would end up right under Done */
+#panel-progress .row{container-type:inline-size}
 .acts{align-self:stretch;margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.acts > button{margin-left:auto}
-/* dropped: under the live cards, and switched off, since nothing here asks for him. Only the lamp of
+.acts > button:last-child{margin-left:auto}
+.did::before{content:"";flex:none;width:7px;height:13px;margin:-4px 9px 0 2px;border:solid currentColor;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.let,.let:disabled{background:transparent;color:inherit;border-color:currentColor}
+@container (max-width:345px){.acts:has(.did) > .btn{flex:1 0 100%}}
+/* done and dropped: under the live cards, and switched off, since nothing here asks for him. Only the lamp of
    one that no writer has seen yet still waits */
-#p-dropped-wrap{margin-top:20px}
+#p-done-wrap,#p-dropped-wrap{margin-top:20px}
 .p-h{display:table;font:700 17px/22px var(--font-plate);letter-spacing:.02em;padding:1px 10px;background:var(--black);color:var(--plate-ink);border:1px solid var(--black-hi);border-radius:2px}
-.row.dropped{background:var(--off);border-color:var(--off-dim)}
-.row.dropped,.row.dropped :is(.detail,.meta){color:var(--off-ink)}
+.row:is(.done,.dropped){background:var(--off);border-color:var(--off-dim)}
+.row:is(.done,.dropped),.row:is(.done,.dropped) :is(.detail,.meta){color:var(--off-ink)}
 .tag.unseen{background:var(--l-ivory)}
 .tag.seen{background:var(--l-off);color:var(--l-off-ink)}
 

@@ -51,6 +51,20 @@ test('a dropped notice is in no list or count but Dropped, until its card has ot
   assert.equal(v.count, 8);
 });
 
+test('done is listed apart from dropped, and folds once it is over', () => {
+  const press = (id, over) => ({ id, words: 'w' + id, at: iso(-id), done: true, put_back: false, on_card: false, seen_by: null, seen_at: null, ...over });
+  const seen = { seen_by: 'x', seen_at: iso(0) };
+  const card = (id, ...drops) => ({ id, name: id, state: 'needs_you', next: 'n', updated_at: iso(-1), drops });
+  const v = L.progressView([card('a', press(1, { on_card: true, ...seen })), card('b', press(2)), card('c', press(3, seen), press(4, { done: false, ...seen })),
+    card('d', press(5, { put_back: true })), card('e', press(6, { put_back: true, on_card: true }))], NOW);
+  const ids = (rows) => rows.map((x) => x.id);
+  assert.deepEqual(v.needs.map((r) => r.id), ['b', 'c', 'd', 'e']);
+  assert.deepEqual([ids(v.done), ids(v.doneNow), ids(v.doneOver), ids(v.dropped)], [[1, 2, 3, 5], [1, 2, 5], [3], [4]]);
+  assert.equal(L.pressedAs(L.cleanArea(card('a', press(1, { on_card: true })))).done, true);
+  // a board from before migration 0016 gives no done: then it is a drop
+  assert.equal(L.cleanArea(card('a', { id: 1, words: 'w', on_card: true })).drops[0].done, false);
+});
+
 test('stale after 2 days, never for idle', () => {
   const old = L.cleanArea({ id: 'x', state: 'on_track', updated_at: iso(-49) });
   const fresh = L.cleanArea({ id: 'y', state: 'on_track', updated_at: iso(-47) });

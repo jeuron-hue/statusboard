@@ -1,6 +1,7 @@
 -- statusboard 0015: Gary drops a notice on the Progress tab (his ask, 29/12/26: "another button to
 -- indicate to whichever channel is putting up the notice to drop it. that way they will see it on
 -- the next day's scan. dropped items get shifted to 3rd section below").
+-- Applied 30/12/26 by the localllm-worldsim channel, before the page of v0.18.0 went live.
 --
 -- In plain words:
 --   * A notice is the big line of a Progress card (next). The small text (detail) is not dropped: a
