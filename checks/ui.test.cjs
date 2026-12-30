@@ -1,6 +1,6 @@
 // Page test: loads index.html in jsdom with a fake Supabase client, signs in, and checks
 // what each tab shows. No network: the fake answers the six board_* reads and the three writes,
-// board_apps_arrange, board_drop and board_drop_back. Dragging itself needs a real browser: here the arrow keys do the moving.
+// board_apps_arrange, board_drop, board_done and board_drop_back. Dragging itself needs a real browser: here the arrow keys do the moving.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,20 +39,20 @@ function sampleData(now) {
 // A time as the page writes it, in Singapore.
 const L8 = (ms) => { const p = new Date(ms + 8 * H).toISOString(); return `${p.slice(8, 10)}/${p.slice(5, 7)}/${p.slice(2, 4)} ${p.slice(11, 13)}${p.slice(14, 16)} hrs`; };
 
-// What migration 0015 does with a press, in short. A drop is seen when a test sets seen_at on it.
+// What migrations 0015 and 0016 do with a press, in short. A press is seen when a test sets seen_at on it.
 let dropId = 0;
 function press(cards, name, args) {
-  if (name === 'board_drop') {
+  if (name !== 'board_drop_back') {
     const c = cards.find((x) => x.id === args.p_card);
     if (!c || c.next !== args.p_next) return false;
-    c.drops = [{ id: ++dropId, words: c.next, source: c.source || '', at: new Date().toISOString(), put_back: false, seen_by: null, seen_at: null, on_card: true }, ...(c.drops || [])];
+    c.drops = [{ id: ++dropId, words: c.next, source: c.source || '', at: new Date().toISOString(), done: name === 'board_done', put_back: false, seen_by: null, seen_at: null, on_card: true }, ...(c.drops || [])];
     return true;
   }
   cards.forEach((c) => { c.drops = (c.drops || []).flatMap((x) => (x.id !== args.p_id ? [x] : x.seen_at ? [{ ...x, id: ++dropId, put_back: true, seen_by: null, seen_at: null }] : [])); });
   return true;
 }
 function fakeSupabase(opts) {
-  const calls = { signIn: [], signOut: 0, rpc: [], press: [] };
+  const calls = { signIn: [], signOut: 0, rpc: [], press: [], pressed: [] };
   let session = opts.signedIn ? { user: { id: 'u' } } : null;
   const client = {
     auth: {
@@ -80,8 +80,8 @@ function fakeSupabase(opts) {
         opts.data.apps = { ...opts.data.apps, layout: JSON.parse(JSON.stringify(args.p_layout)) };
         return { data: opts.data.apps.layout, error: null };
       }
-      if (name === 'board_drop' || name === 'board_drop_back') {
-        calls.press.push({ ...args });
+      if (name === 'board_drop' || name === 'board_done' || name === 'board_drop_back') {
+        calls.press.push({ ...args }); calls.pressed.push(name);
         if (opts.press) { const answer = await opts.press(name, args); if (answer) return answer; }
         return { data: { ok: press(opts.data.progress, name, args), cards: JSON.parse(JSON.stringify(opts.data.progress)) }, error: null };
       }
@@ -193,7 +193,7 @@ test('sign in, then the Progress tab', () => page({ signedIn: false, data: sampl
   assert.match(text(d.getElementById('p-readouts')), /Needs you 1 .*Blocked 1 .*Next date 31\/12\/26/);
 }));
 
-// ---------- Progress tab: dropping a notice ----------
+// ---------- Progress tab: dropping a notice, or marking it done ----------
 const cardsIn = (d, box) => [...d.querySelectorAll(`#${box} .row`)];
 const areas = (d, box) => cardsIn(d, box).map((r) => text(r.querySelector('.name')));
 const dropData = () => {
@@ -207,8 +207,8 @@ test('Drop: the notice moves to the Dropped section and counts nowhere', () => {
   const data = dropData();
   return page({ signedIn: true, data, tab: 'progress' }, async ({ d, calls }) => {
     assert.equal(d.getElementById('p-dropped-wrap').hidden, true);
-    // a Drop button on each live card, none on an idle one
-    assert.deepEqual([...d.querySelectorAll('#p-live .acts button')].map((b) => b.id), ['drop-jobhunt', 'drop-weather', 'drop-localllm']);
+    // Done and Drop on each live card, none on an idle one
+    assert.deepEqual([...d.querySelectorAll('#p-live .acts button')].map((b) => b.id), ['done-jobhunt', 'drop-jobhunt', 'done-weather', 'drop-weather', 'done-localllm', 'drop-localllm']);
     assert.equal(d.querySelectorAll('#p-idle button').length, 0);
     assert.equal(d.getElementById('drop-jobhunt').getAttribute('aria-label'), 'Drop the notice of Job hunt');
     assert.match(text(d.getElementById('a-list')), /Needs you/);
@@ -322,6 +322,84 @@ test('Drop: a read that set out before the press does not bring the card back', 
     await settle();
     assert.deepEqual(areas(d, 'p-dropped'), ['Job hunt']);
     assert.equal(d.getElementById('p-err').hidden, true);
+  });
+});
+
+test('Done: the notice moves to a section of its own, apart from Dropped, and counts nowhere', () => {
+  const data = dropData();
+  return page({ signedIn: true, data, tab: 'progress' }, async ({ d, calls }) => {
+    const b = d.getElementById('done-jobhunt');
+    assert.equal(b.getAttribute('aria-label'), 'Mark the notice of Job hunt as done');
+    // the way in, Done beside it, Drop at the far end
+    assert.deepEqual([...b.parentElement.children].map((x) => x.id.replace('-jobhunt', '')).filter((x) => x !== 'go'), ['done', 'drop']);
+    b.click();
+    assert.equal(text(d.getElementById('done-jobhunt')), 'Saving');
+    assert.ok([...d.querySelectorAll('#p-live .acts button')].every((x) => x.disabled));
+    await settle();
+    assert.deepEqual([calls.pressed, calls.press], [['board_done'], [{ p_card: 'jobhunt', p_next: 'Reply to recruiter' }]]);
+    assert.deepEqual([areas(d, 'p-live'), areas(d, 'p-done'), areas(d, 'p-dropped')], [['Weather', 'Local LLM'], ['Job hunt'], []]);
+    assert.equal(text(d.getElementById('p-done-h')), 'Done (1)');
+    assert.equal(d.getElementById('p-dropped-wrap').hidden, true);
+    assert.equal(d.getElementById('p-done-over-wrap').hidden, true);
+    const row = cardsIn(d, 'p-done')[0];
+    assert.equal(row.className, 'row done');
+    assert.match(text(row), /^Job hunt Not seen yet Reply to recruiter Another matter stands here Done \d\d\/\d\d\/\d\d \d{4} hrs Posted by morning brief Put back$/);
+    assert.equal(text(d.getElementById('count-progress')), '0');
+    assert.match(text(d.getElementById('a-list')), /Test hunt Done You marked its notice done\. No new one yet\. Progress card, done /);
+    assert.doesNotMatch(text(d.getElementById('a-fresh')), /no fresh status/);
+    assert.equal(text(d.getElementById('p-said')), 'Done: Job hunt');
+    assert.equal(d.activeElement.id, 'p-undo');
+    d.getElementById('p-undo').click();
+    await settle();
+    assert.deepEqual(areas(d, 'p-live'), ['Job hunt', 'Weather', 'Local LLM']);
+    assert.equal(d.getElementById('p-done-wrap').hidden, true);
+    assert.equal(d.getElementById('p-bar').hidden, true);
+    assert.equal(d.activeElement.id, 'done-jobhunt');
+    // one of each: each in its own section
+    d.getElementById('done-jobhunt').click();
+    await settle();
+    d.getElementById('drop-weather').click();
+    await settle();
+    assert.deepEqual([areas(d, 'p-done'), areas(d, 'p-dropped')], [['Job hunt'], ['Weather']]);
+    assert.equal(text(d.getElementById('p-said')), 'Dropped: Weather');
+  });
+});
+
+test('Done: one that is over folds, and can be put back from there', () => {
+  const data = dropData();
+  return page({ signedIn: true, data, tab: 'progress' }, async ({ d }) => {
+    const refresh = async () => { d.querySelector('#p-fresh button').click(); await settle(); };
+    d.getElementById('done-jobhunt').click();
+    await settle();
+    // seen, but the card has nothing new: it stays in view, with the card's small text
+    const card = data.progress[1];
+    Object.assign(card.drops[0], { seen_by: 'morning brief', seen_at: new Date().toISOString() });
+    await refresh();
+    assert.deepEqual(areas(d, 'p-done'), ['Job hunt']);
+    // the next matter is up: this one folds
+    Object.assign(card.drops[0], { on_card: false }); card.next = 'Pick a made-up date';
+    await refresh();
+    assert.deepEqual([areas(d, 'p-done'), areas(d, 'p-done-over')], [[], ['Job hunt']]);
+    assert.equal(text(d.getElementById('p-done-h')), 'Done (1)');
+    assert.equal(text(d.getElementById('p-done-over-sum')), 'Show earlier (1)');
+    assert.equal(d.getElementById('p-done-over-wrap').open, false);
+    // put back: the writer has to hear of it, so it is in view again and still under Done
+    cardsIn(d, 'p-done-over')[0].querySelector('button').click();
+    await settle();
+    assert.deepEqual([areas(d, 'p-done'), areas(d, 'p-done-over'), areas(d, 'p-dropped')], [['Job hunt'], [], []]);
+    assert.match(text(cardsIn(d, 'p-done')[0]), /Not seen yet Reply to recruiter Put back /);
+  });
+});
+
+test('Done: a press that is not kept leaves the card and says so', () => {
+  const data = dropData();
+  return page({ signedIn: true, data, tab: 'progress' }, async ({ d }) => {
+    data.progress[1].next = 'Something new';
+    d.getElementById('done-jobhunt').click();
+    await settle();
+    assert.match(text(cardsIn(d, 'p-live')[0]), /Something new .* Not marked done: this card has just changed\. Read it again first\./);
+    assert.equal(d.getElementById('p-done-wrap').hidden, true);
+    assert.equal(d.activeElement.id, 'done-jobhunt');
   });
 });
 
