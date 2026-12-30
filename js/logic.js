@@ -39,6 +39,10 @@
 // nothing to do (workersView): idle, or that its looks have stopped, never idle without a fresh look.
 // Holds (same day): heavy is a job that needs the processor or memory, heavy-ok on a gpu booking
 // lets heavy work run beside it. See clash. So two jobs can rightly run at once.
+// Bar rules (30/12/26): each job in the baton has a bar. One that reports a count, such as "3 of 9 checks",
+// shows its steps, and the step it names counts as in work, never as done, since jobs write "4 of 4"
+// while the fourth still runs. One with no count shows the booked time it has used, which says nothing
+// of the work. Neither is ever full while the job is open. With no fresh sign the bar stops. See barOf.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -331,8 +335,10 @@
     const signals = aliveSet(data, readAt), ses = sessionsView(data, readAt);
     const last = t(data && data.writer && data.writer.pushed_at);
     const quiet = signals.quiet || ses.quiet;
-    const silent = quiet || !Number.isFinite(last) || now - last > WRITER_QUIET;
-    return { readAt, signals, ses, last, quiet, silent, dead: silent || !!cut };
+    const mute = !Number.isFinite(last) || now - last > WRITER_QUIET, silent = quiet || mute;
+    // The last moment the rig was known to be sending, for what may not run on by itself (barOf).
+    const known = Math.min(readAt, ...[signals.quiet && signals.sent, ses.quiet && ses.sent, mute && last].filter(Number.isFinite));
+    return { readAt, signals, ses, last, quiet, silent, dead: silent || !!cut, known };
   }
   // The workers that look for work by themselves and have none in hand, one small line each:
   //   idle     looked when it should have
@@ -422,6 +428,42 @@
       running: { jobs: jobs.length - lostJobs, sessions: alone.length - lostAlone, lost: lostJobs + lostAlone, stale: stale.length },
       alone: alone.filter((s) => s.kind !== 'lost'),
     };
+  }
+  // The one count in a progress text: "14 of 52 weeks" gives 14 and 52. With none, with two, or with one
+  // that can't be steps (5 of 3, 1.5 of 4) it is null, so that nobody guesses which one is the job's.
+  const COUNT = /(^|[^\w.,/-])(\d{1,3}(?:,\d{3})+|\d{1,7}) (?:out )?of (\d{1,3}(?:,\d{3})+|\d{1,7})(?!\w|[.,/-]\d| ?%)/g;
+  function stepsIn(v) {
+    const all = [...String(v || '').replace(/\s+/g, ' ').matchAll(COUNT)];
+    if (all.length !== 1) return null;
+    const [n, of] = all[0].slice(2).map((x) => Number(x.replace(/,/g, '')));
+    return of > 0 && n <= of ? { n, of } : null;
+  }
+  // The bar of one row in the baton, or null when there is nothing to draw one from. x has the progress
+  // text, start and end (a job's start and its booked end), kind and ts (the row's own signal), clock (now by the
+  // server's clock), and dead and known from rigState.
+  //   steps  done, doing (the step it names, 0 or 1) and left
+  //   time   used and left of the booked slot, or, past the slot, booked and over
+  // at is NaN while the bar is live. Else it is the moment the bar stopped at: the row's last sign, or
+  // when the rig was last known to send. wrote is when a count was written that nothing signs (a session
+  // with signs false), since it may be hours old while its bar is live.
+  function barOf({ progress, start, end, kind, ts, clock, dead, known }) {
+    const gone = kind === 'lost' || kind === 'quiet';
+    const signed = Number.isFinite(ts);
+    const c = stepsIn(progress);
+    if (c) return { kind: 'steps', ...c, done: Math.max(0, c.n - 1), doing: c.n ? 1 : 0, left: c.n ? c.of - c.n : c.of, at: gone || dead ? (signed ? ts : known) : NaN, wrote: kind === '' && signed ? ts : NaN };
+    if (!(end > start)) return null;
+    const at = gone && signed ? ts : dead ? known : NaN;
+    const spent = Math.max(0, (Number.isFinite(at) ? at : clock) - start), slot = end - start;
+    if (!Number.isFinite(spent)) return null;
+    return { kind: 'time', slot, used: Math.min(spent, slot), left: Math.max(0, slot - spent), over: Math.max(0, spent - slot), past: spent >= slot, at };
+  }
+  // A bar in words: what it shows, and what that is worth. Minutes are whole ones that have passed, so
+  // the words never run ahead of the time.
+  function barWords(bar, progress, who, now) {
+    const min = (ms) => dur(Math.floor(ms / MIN) * MIN), off = Number.isFinite(bar.at);
+    if (bar.kind === 'steps') return [progress, `The ${who}'s own count${off ? `, last known ${hrs(bar.at, now)}` : Number.isFinite(bar.wrote) ? `, written ${hrs(bar.wrote, now)}` : bar.left ? '' : ', and it has not ended'}`];
+    return [!bar.past ? `${min(bar.used)} of the ${dur(bar.slot)} booked` : bar.over < MIN ? `At the end of the ${dur(bar.slot)} booked` : `${min(bar.over)} over the ${dur(bar.slot)} booked`,
+      off ? `Time up to ${hrs(bar.at, now)}, not work done` : 'Time, not work done'];
   }
   // The baton section's count in words, such as "1 job and 1 session running". When the rig has
   // stopped sending nobody can tell, so it says what was open at the last send instead.
@@ -942,7 +984,7 @@
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, pressedAs, progressView, dueText,
-    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, jobWaits, agoText, pname, plateOf,
+    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, stepsIn, barOf, barWords, jobWaits, agoText, pname, plateOf,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,

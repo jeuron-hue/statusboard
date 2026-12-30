@@ -7,7 +7,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.19.0';
+  const APP_VERSION = '0.20.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -637,6 +637,21 @@
     if (a.progress) line(a.progress);
     return td;
   }
+  // The bar of a running row (Gary, 30/12/26: "for the job in the baton can i have a job progress bar"),
+  // under its name. Two kinds that can't be taken for each other: blocks for the steps a job counts, a
+  // thin striped scale for booked time. The words under it say all of it, so the drawing is hidden from
+  // a screen reader. Up to MOST_BLOCKS steps have a block each, more are drawn as one length.
+  const MOST_BLOCKS = 12;
+  function drawBar(b, progress, who, now) {
+    const lane = el('span', `lane b-${b.kind}${b.past ? ' b-past' : ''}`);
+    lane.setAttribute('aria-hidden', 'true');
+    const part = (cls, size) => { if (size > 0) add(lane, el('i', cls)).lastChild.style.flexGrow = String(size); };
+    if (b.kind === 'time') { part('used', b.used); part('left', b.left); part('over', b.over); }
+    else if (b.of > MOST_BLOCKS) { part('done', b.done); part('doing', b.doing); part('left', b.left); }
+    else ['done', 'doing', 'left'].forEach((k) => { for (let i = 0; i < b[k]; i++) part(k, 1); });
+    const [say, note] = L.barWords(b, progress, who, now);
+    return add(el('span', 'prog' + (Number.isFinite(b.at) ? ' p-off' : '')), lane, el('b', null, say), el('small', null, note));
+  }
   // One table for jobs and Claude sessions (Gary, 25/12/26), in three sections since 26/12/26:
   // Baton and Queued always open, Finished folded until he opens it. Rows as L.rigRows gives them.
   // ctx has the live bookings, their overlaps, the time and alive, which gives a booking's aliveOf
@@ -659,7 +674,7 @@
     const baton = section('r-baton', 'Baton', L.runningText(n, ctx.quiet));
     if (ctx.dead) baton.className = 'off';
     if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, ctx.quiet ? 'Nothing was running when the rig last sent.' : 'Nothing is running now.');
-    draw(baton, rows.baton, ctx);
+    draw(baton, rows.baton, { ...ctx, inBaton: true });
     const queued = section('r-queued', 'Queued', `${rows.waiting} waiting`);
     idle.forEach((w) => says(queued, w.words, w.late ? 'late' : null));
     draw(queued, rows.queued, ctx);
@@ -690,7 +705,7 @@
   const projectCell = (p) => cell('Project', el('span', 'ptag ' + L.plateOf(p), L.pname(p)));
   // mine: the sessions that name this running job. They share its row, each fact in its own column
   // with the session's name in front, so nothing of them is dropped and nothing reads as waiting.
-  function jobRow(b, { shown, clashes, now, alive }, mine) {
+  function jobRow(b, { shown, clashes, now, alive, inBaton, dead, known }, mine) {
     const start = Number.isFinite(b.started) ? b.started : b.planned;
     const actual = timeCell('Actual end', L.actualEnd(b));
     if (L.live(b.status)) add(actual, el('span', 'muted', 'Not yet'));
@@ -717,7 +732,11 @@
     }
     const name = cell('Job', el('span', 'job', b.job));
     const begun = timeCell(b.started ? 'Started' : 'Start', start);
-    const seen = alive ? aliveCell(alive.of(b), alive.clock) : cell('Last seen');
+    const sign = alive ? alive.of(b) : {};
+    const bar = inBaton && L.barOf({ ...sign, start: b.started, end: b.eta, clock: alive.clock, dead, known });
+    if (bar) { name.className = 'words'; add(name, drawBar(bar, sign.progress, 'job', now)); }
+    // A count that has its bar stands there, and not here a second time.
+    const seen = alive ? aliveCell(bar && bar.kind === 'steps' ? { ...sign, progress: '' } : sign, alive.clock) : cell('Last seen');
     if (mine.length) { name.className = 'words'; st.className = 'words wide'; }
     mine.forEach((s) => {
       const line = (td, words) => add(td, el('small', 'with', words));
@@ -750,12 +769,16 @@
   // written by a session on the rig, not by this app. One that names its worker reads the worker
   // first, then the piece of work, and its status says who has the baton and since when.
   const SESSION_CHIP = { needs_gary: 'booked', queued: 'booked', waiting_job: 'booked', waiting_chat: 'booked', running: 'running', finished: 'done', failed: 'stale' };
-  function sessionRow(s, { now, alive }, { was, held }) {
+  function sessionRow(s, { now, alive, inBaton, dead, known }, { was, held }) {
     const line = (td, words) => words && add(td, el('small', null, words));
     const name = cell('Session', el('span', 'job', s.worker || s.session));
     if (s.worker) add(name, el('span', 'work', s.session + (s.step ? `, step ${s.step}` : '')));
     add(name, el('span', 'kind', 'Claude session'));
     if (!s.worker) line(name, s.step && `Step ${s.step}`);
+    // It books no time, so only a count gives it a bar, and the count then stands there.
+    const bar = inBaton && L.barOf({ ...s, clock: alive.clock, dead, known });
+    if (bar) add(name, drawBar(bar, s.progress, 'session', now));
+    const progress = bar ? '' : s.progress;
     const hasEnd = Number.isFinite(s.ended);
     const end = timeCell('Actual end', s.over ? s.ended : NaN);
     if (!s.over) add(end, el('span', 'muted', 'Not yet'));
@@ -780,8 +803,8 @@
     name.className = 'words'; st.className = 'words wide';
     // A state with no process to sign for it only says when it last changed.
     let seen = cell('Last seen');
-    if (alive && s.kind) seen = aliveCell({ kind: s.kind, ts: s.ts, progress: s.progress }, alive.clock);
-    else if (alive) { seen.className = 'alive'; line(seen, Number.isFinite(s.ts) && `Updated ${L.dt(s.ts)}`); line(seen, s.progress); }
+    if (alive && s.kind) seen = aliveCell({ kind: s.kind, ts: s.ts, progress }, alive.clock);
+    else if (alive) { seen.className = 'alive'; line(seen, Number.isFinite(s.ts) && `Updated ${L.dt(s.ts)}`); line(seen, progress); }
     return add(el('tr', 'ses'),
       projectCell(s.project), name, cell('Holds'), cell('Booked at'),
       timeCell('Started', s.started),
@@ -794,7 +817,7 @@
     const v = L.rigView(lines, now);
     // Signals are judged at the moment they were read, by the server's clock, so neither a phone
     // clock that is off nor a phone that lost its connection makes a live job look dead.
-    const { readAt, signals, ses, last, quiet, dead } = L.rigState(rigData, rigAt, now, cut.rig);
+    const { readAt, signals, ses, last, quiet, dead, known } = L.rigState(rigData, rigAt, now, cut.rig);
     const alive = { of: (b) => L.aliveOf(b, signals), clock: readAt + (Number.isFinite(rigAt) ? now - rigAt : 0) };
     const rows = L.rigRows(v, ses, readAt, (b) => alive.of(b).kind === 'lost');
     // Who is on the rig now: one job by name, or how many and each of them under it.
@@ -868,8 +891,11 @@
     const focused = document.activeElement && document.activeElement.id === 'r-done-sum';
     clear(box);
     if (rigData) {
-      add(box, rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive, quiet, dead }),
+      const tbl = rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive, quiet, dead, known });
+      add(box, tbl,
         el('p', 'fresh', 'Last seen alive means the job or session was open then, not that it is getting anywhere. Unknown means it sends no signal, not that it has stopped.'));
+      const key = [tbl.querySelector('.b-steps') ? 'In a bar of steps, the framed one is the step last named, taken as still in work.' : '', tbl.querySelector('.b-time') ? 'A striped bar is booked time, not work done.' : ''].filter(Boolean).join(' ');
+      if (key) add(box, el('p', 'fresh', key));
       if (focused && $('r-done-sum')) $('r-done-sum').focus();
     } else add(box, el('p', 'empty', 'Loading.'));
   }

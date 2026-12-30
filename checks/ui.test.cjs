@@ -416,7 +416,7 @@ test('Rig tab: live bookings, needs you, finished folded, writer note', () => pa
   assert.equal(d.getElementById('panel-progress').hidden, true);
   const trs = rowsIn(d, OPEN);
   assert.equal(trs.length, 2);
-  assert.match(text(trs[0]), /World Sim gate-rerun gpu, 8080 .*Running Overlaps chest-b02 Unknown Sends no signal 3 h No/);
+  assert.match(text(trs[0]), /World Sim gate-rerun \d h of the 8 h booked Time up to .* hrs, not work done gpu, 8080 .*Running Overlaps chest-b02 Unknown Sends no signal 3 h No/);
   assert.match(text(trs[1]), /Local LLM chest-b02 .*Booked Waits for you .*Approve/);
   assert.ok(trs[1].querySelector('.warn')); // overlaps gate-rerun on gpu
   assert.equal(trs[0].querySelectorAll('td').length, 11);
@@ -457,8 +457,10 @@ test('Rig tab: last seen alive in each state', () => {
     d.getElementById('tab-rig').click();
     const seen = () => Object.fromEntries(rowsIn(d, OPEN).map((tr) => [text(tr.querySelector('.job')), text(tr.querySelector('td.alive'))]));
     let s = seen();
-    assert.match(s.pilot, /^3 min ago \d{4} hrs 1 of 4 <b>months<\/b>$/); // progress is text, never markup
-    assert.match(s.crashed, /^No sign of life Last seen \d\d\/\d\d\/\d\d \d{4} hrs 2 of 4 months$/);
+    assert.match(s.pilot, /^3 min ago \d{4} hrs$/);
+    assert.match(s.crashed, /^No sign of life Last seen \d\d\/\d\d\/\d\d \d{4} hrs$/);
+    // a count stands with its bar, under the job's name; it is text, never markup
+    assert.deepEqual([...d.querySelectorAll('#r-baton .prog b')].map((b) => b.textContent), ['1 of 4 <b>months</b>', '2 of 4 months', '4 h of the 6 h booked']);
     assert.equal(s['by-hand'], 'Unknown Sends no signal');
     assert.match(s['next-up'], /^4 min ago \d{4} hrs, in the queue$/);
     assert.equal(d.querySelector('#r-table td.alive').dataset.l, 'Last seen');
@@ -545,7 +547,7 @@ test('Rig tab: Claude sessions in each state, in the jobs table', () => {
     assert.equal(r.length, 6);
     like(r[2], { Session: `h-you ${tag}`, Status: 'Waiting for you Open next: <a href="https://evil.example">https://evil.example</a>', 'Last seen': `Updated ${T}`, 'Needs you': 'Yes' });
     like(r[1], { Session: `d-dead ${tag}`, Status: 'Running', 'Last seen': `No sign of life Last seen ${T}` });
-    like(r[0], { Session: `c-run ${tag}`, Status: 'Running', 'Last seen': '3 min ago \\d{4} hrs 3 of 8 files' });
+    like(r[0], { Session: `c-run ${tag} 3 of 8 files The session's own count`, Status: 'Running', 'Last seen': '3 min ago \\d{4} hrs' });
     like(r[4], { Session: `f-job ${tag}`, Status: 'Waiting for a job Waits for vault-rebuild', 'Last seen': '2 min ago \\d{4} hrs' });
     like(r[5], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat Open next: Local LLM chat', 'Last seen': `Updated ${T}` });
     like(r[3], { Session: `e-queued ${tag}`, Status: 'Queued', 'Last seen': '2 min ago \\d{4} hrs' });
@@ -615,7 +617,7 @@ test('Rig tab: three sections in one table, Finished folded until he opens it', 
     // Baton holds what runs and nothing else; CH-1 names chest, so it is in chest's row
     assert.deepEqual(names('r-baton'), ['chest', 'RB-1, step 2']);
     assert.deepEqual(names('r-queued'), ['P2-S14g, step 2', 'timed', 'UI-1, step 2']);
-    assert.match(text(rowsIn(d, ['r-baton'])[0]), /chest claude-rig, CH-1 step 2 /);
+    assert.match(text(rowsIn(d, ['r-baton'])[0]), /chest 20 min of the 1 h booked Time, not work done claude-rig, CH-1 step 2 /);
     assert.match(text(rowsIn(d, ['r-queued'])[0]), /Queued Waits for claude-rig, busy with RB-1/);
     assert.match(text(rowsIn(d, ['r-queued'])[1]), /Booked Waits for chest/);
 
@@ -681,7 +683,7 @@ test('Rig tab: a line per piece of rig work says who has the baton and since whe
     const since = `Since ${hrs(-22)} (22 min)`;
     const st = (k) => r[k].Status;
     // the worker first, then the piece of work and its step
-    assert.deepEqual(Object.keys(r).sort(), ['UI-1', 'UI-2', 'UI-3', 'UI-4', 'UI-5', 'CH-1'].map((s) => `claude-rig ${s}, step 3a Claude session`).concat('World Sim rig rig-tidy, step pytest Claude session').sort());
+    assert.deepEqual(Object.keys(r).sort(), ['UI-1', 'UI-2', 'UI-3', 'UI-4', 'UI-5', 'CH-1'].map((s) => `claude-rig ${s}, step 3a Claude session`).concat("World Sim rig rig-tidy, step pytest Claude session 4 of 5 The session's own count, written " + hrs(-300)).sort());
     const k = (s) => `claude-rig ${s}, step 3a Claude session`;
     assert.equal(st(k('UI-2')), `Working ${since}`);
     assert.equal(st(k('UI-3')), `Queued ${since} Starts by ${hrs(5)}`);
@@ -691,10 +693,10 @@ test('Rig tab: a line per piece of rig work says who has the baton and since whe
     assert.equal(st(k('CH-1')), `Waiting for you For you: open the Chrome window ${since}`);
     assert.equal(r[k('CH-1')]['Needs you'], 'Yes');
     // nothing signs World Sim's line, and it is 5 hours old: it says when, never "No sign of life"
-    const ws = r['World Sim rig rig-tidy, step pytest Claude session'];
+    const ws = r["World Sim rig rig-tidy, step pytest Claude session 4 of 5 The session's own count, written " + hrs(-300)];
     assert.equal(ws.Project, 'World Sim');
     assert.equal(ws.Status, `Working ${since}`);
-    assert.match(ws['Last seen'], /^Updated \d\d\/\d\d\/\d\d \d{4} hrs 4 of 5$/);
+    assert.match(ws['Last seen'], /^Updated \d\d\/\d\d\/\d\d \d{4} hrs$/);
     // the time it ended says it all for a finished one
     assert.equal(rows('r-done')[k('RT-1')].Status, `Finished Open next: Open CH-1 Last seen ${L8(now - 2 * 60e3)}`);
     // claude-rig has work in hand, so no idle line
@@ -895,7 +897,7 @@ test('Rig tab: a running job and the session that works on it are one row', () =
     const head = (id) => text(d.querySelector(`#${id} .sec`));
     assert.deepEqual([head('r-baton'), rowsIn(d, ['r-baton']).length, text(d.getElementById('count-rig'))], ['Baton 1 job running', 1, '1']);
     let r = row('r-baton');
-    assert.equal(r.Job, 'ui3-attack-6 claude-rig, UI-3 step 2b');
+    assert.equal(r.Job, 'ui3-attack-6 6 min of the 13 min booked Time, not work done claude-rig, UI-3 step 2b');
     assert.equal(r.Status, `Running UI-3 working since ${hrs(-10)} (10 min)`);
     assert.ok(r.Started.endsWith(`UI-3 from ${hrs(-65)}`));
     assert.ok(r['Last seen'].endsWith(`UI-3 5 min ago, ${hrs(-5)}`));
@@ -907,7 +909,7 @@ test('Rig tab: a running job and the session that works on it are one row', () =
     await again();
     r = row('r-baton');
     assert.equal(rowsIn(d, OPEN).length, 1);
-    assert.equal(r.Job, 'ui3-attack-6 claude-rig, CH-1 step 2b claude-rig, UI-3 step 2b');
+    assert.equal(r.Job, 'ui3-attack-6 6 min of the 13 min booked Time, not work done claude-rig, CH-1 step 2b claude-rig, UI-3 step 2b');
     assert.equal(r['Needs you'], 'Yes CH-1');
     assert.match(r.Status, /CH-1 needs you since/);
     assert.ok(r['Last seen'].endsWith(`UI-3 no sign of life since ${hrs(-30)}`));
@@ -938,6 +940,68 @@ test('Rig tab: a running job and the session that works on it are one row', () =
     data.rig.sessions = [ses('UI-3', { waits_for: 'a check' })];
     await again();
     assert.match(row('r-baton').Status, /^Working With a check /);
+  });
+});
+
+// His ask of 30/12/26: "also for the job in the baton can i have a job progress bar"
+test('Rig tab: a running job has a bar, of its own steps or of its booked time, and never a full one', () => {
+  const now = Date.now();
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const hrs = (min) => L.hrs(now + min * 60e3, now);
+  const data = sampleData(now);
+  const job = (name, s, e) => [{ project: 'localllm', job: name, event: 'claim', ts: m(s - 1), planned_start: m(s), eta_end: m(e), holds: ['x'] }, { project: 'localllm', job: name, event: 'start', ts: m(s) }];
+  const sig = (name, progress, min = -2) => ({ project: 'localllm', job: name, state: 'running', ts: m(min), progress });
+  const ses = (session, over) => ({ project: 'localllm', session, worker: 'claude-rig', state: 'running', started: m(-30), ts: m(-1), ...over });
+  data.rig = { now: m(0), writer: { pushed_at: m(-1), alive_at: m(-1), sessions_at: m(-1) },
+    lines: [...job('steps', -50, 60), ...job('last', -49, 60), ...job('many', -48, 60), ...job('plain', -12.5, 5.5), ...job('over', -46.5, -16.5), ...job('gone', -45, 15),
+      { project: 'localllm', job: 'later', event: 'claim', ts: m(-3), planned_start: m(70), eta_end: m(90), holds: ['x'] }, ...job('ended', -100, -80), { project: 'localllm', job: 'ended', event: 'end', ts: m(-85), rc: 0 }],
+    alive: [sig('steps', '3 of 9 checks'), sig('last', 'merges 4 of 4'), sig('many', '14 of 52 weeks'), sig('plain', 'loading'), sig('over'), sig('gone', '', -30), sig('later', '1 of 2'), sig('ended', '2 of 2')],
+    sessions: [ses('A-1', { progress: '2 of 6 checks' }), ses('A-2', { progress: 'reading' }), ses('A-3', { state: 'queued', progress: '1 of 6' })] };
+  return page({ signedIn: true, data }, async ({ w, d, calls }) => {
+    d.getElementById('tab-rig').click();
+    const again = async () => { d.querySelector('#r-fresh button').click(); await settle(); };
+    const row = (name) => rowsIn(d, ['r-baton']).find((tr) => (tr.querySelector('.work') || tr.querySelector('.job')).textContent === name);
+    const parts = (name) => [...row(name).querySelectorAll('.lane i')].map((i) => i.className);
+    const words = (name) => text(row(name).querySelector('.prog'));
+    // the step it names is in work, those before it are done
+    assert.deepEqual(parts('steps'), ['done', 'done', 'doing', ...Array(6).fill('left')]);
+    assert.equal(words('steps'), "3 of 9 checks The job's own count");
+    assert.deepEqual(parts('last'), ['done', 'done', 'done', 'doing']); // sec1g-suites said this 41 min before it ended
+    assert.equal(words('last'), "merges 4 of 4 The job's own count, and it has not ended");
+    // too many for a block each: three lengths
+    assert.deepEqual([...row('many').querySelectorAll('.lane i')].map((i) => [i.className, i.style.flexGrow]), [['done', '13'], ['doing', '1'], ['left', '38']]);
+    // no count: booked time, in another shape, and its text stays where it was
+    assert.deepEqual(parts('plain'), ['used', 'left']);
+    assert.ok(row('plain').querySelector('.b-time') && !row('plain').querySelector('.b-steps'));
+    assert.equal(words('plain'), '12 min of the 18 min booked Time, not work done');
+    assert.match(text(row('plain').querySelector('td.alive')), / loading$/);
+    assert.deepEqual(parts('over'), ['used', 'over']);
+    assert.equal(words('over'), '16 min over the 30 min booked Time, not work done');
+    // no sign of life: the bar stands where the job was last seen
+    assert.ok(row('gone').querySelector('.p-off'));
+    assert.equal(words('gone'), `15 min of the 1 h booked Time up to ${hrs(-30)}, not work done`);
+    // sessions: a count only. Nothing in Queued or Finished
+    assert.equal(words('A-1'), "2 of 6 checks The session's own count");
+    assert.equal(row('A-2').querySelector('.prog'), null);
+    assert.equal(d.querySelectorAll('#r-table .prog').length, 7);
+    assert.equal(d.querySelectorAll('#r-baton .prog').length, 7);
+    assert.ok([...d.querySelectorAll('.lane')].every((x) => x.getAttribute('aria-hidden') === 'true'));
+    assert.match(text(d.getElementById('r-table')), /framed one is the step last named.*A striped bar is booked time, not work done\.$/);
+
+    // time moves with each read, and stops when the read fails: no call beyond the page's own
+    const at = Date.now();
+    const asked = calls.rpc.length;
+    w.eval(`Date.now = () => ${at + 3 * 60e3}`);
+    data.rig.now = m(3);
+    await again();
+    assert.equal(words('plain'), '15 min of the 18 min booked Time, not work done');
+    assert.equal(calls.rpc.length - asked, 5);
+    Object.defineProperty(data, 'rig', { get: () => { throw new Error('offline'); } });
+    w.eval(`Date.now = () => ${at + 9 * 60e3}`);
+    await again();
+    assert.ok(d.getElementById('r-baton').classList.contains('off'));
+    assert.equal(words('plain'), `15 min of the 18 min booked Time up to ${hrs(3)}, not work done`);
+    assert.equal(words('steps'), `3 of 9 checks The job's own count, last known ${hrs(-2)}`);
   });
 });
 
