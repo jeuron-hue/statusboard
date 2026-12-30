@@ -2,6 +2,16 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.20.0, 30/12/26 1734 hrs, Rig tab
+- Each running job in the Baton has a progress bar under its name.
+- A job that reports a count, such as "3 of 9 checks", shows its steps as blocks: done ones solid, the one it names framed as still in work, the rest empty. So "4 of 4" is not a full bar while the job still runs. Over 12 steps it is one length in place of blocks.
+- A job with no count shows how much of its booked time it has used, as a thin striped scale with the words "Time, not work done". Past its slot, the bar says how far over it is.
+- A running Claude session in the Baton has a bar only when it reports a count. Queued and Finished stay as they were.
+- With no sign of life, or when the rig stops sending or the board can't be read, the bar goes grey, stops, and says up to when it was known.
+- The count now stands with its bar and no longer under Last seen. A line under the table says how to read the bars that show.
+- No change to the database or to the scripts on the rig.
+- Tests for reading a count, both bars, where they stop, and a failed read.
+
 ## v0.19.0, 30/12/26 1728 hrs, Progress tab
 - Each live card on the Progress tab has a Done button beside its way in. It tells whoever posts the card that you did it, so they put up the next matter. Drop still says that you don't want the notice.
 - A done notice moves to a section of its own, Done, above Dropped, and no longer counts in Needs you, Blocked, Next date or the tab's number. Undo, Put back and Seen work as they do for Drop.
