@@ -237,6 +237,48 @@ test('last seen alive: fresh, lost, rig not sending, unknown', () => {
   assert.equal(L.agoText(5 * L.MIN), '5 min ago');
 });
 
+test('bar: a count is taken only where one can be read without a guess', () => {
+  const n = (v) => { const c = L.stepsIn(v); return c && [c.n, c.of]; };
+  for (const [v, want] of [['merges 4 of 4', [4, 4]], ['14 of 52 weeks', [14, 52]], ['live check passed, refusal 1 of 4', [1, 4]], ['1,200 of 2,275', [1200, 2275]], ['0 of 5', [0, 5]], ['3 out of 8.', [3, 8]], ['step 2  of 6', [2, 6]]]) assert.deepEqual(n(v), want, v);
+  for (const v of ['', null, undefined, 'loading', '5 of 3', '0 of 0', '1.5 of 4', '3 of 4.5', '20 of 50%', '30/12 of 14', 'x4 of 8', '4 of 4th', 'run 1 of 2, week 3 of 9', 'one of 4']) assert.equal(n(v), null, String(v));
+});
+
+test('bar: steps, booked time, and where each one stops', () => {
+  const at = (min) => NOW + min * L.MIN;
+  const bar = (o) => L.barOf({ start: at(-12), end: at(6), kind: 'fresh', ts: at(-3), clock: NOW, dead: false, known: at(-1), ...o });
+  const say = (o, who = 'job') => L.barWords(bar(o), o.progress, who, NOW).join(' | ');
+  const hrs = (min) => L.hrs(at(min), NOW);
+  // no count can fill the bar while the job is open
+  for (let of = 1; of <= 9; of++) for (let n = 0; n <= of; n++) { const b = bar({ progress: `${n} of ${of}` }); assert.equal(b.done + b.doing + b.left, of); assert.ok(b.done < of); }
+  assert.deepEqual([bar({ progress: '0 of 5' }).doing, bar({ progress: '0 of 5' }).left], [0, 5]);
+  assert.equal(say({}), '12 min of the 18 min booked | Time, not work done');
+  // whole minutes that have passed, never one ahead
+  assert.match(say({ clock: at(5.9) }), /^17 min of the 18 min/);
+  assert.match(say({ clock: at(6.5) }), /^At the end of the 18 min/);
+  assert.match(say({ clock: at(34) }), /^28 min over the 18 min/);
+  assert.equal(bar({ clock: at(-13) }).used, 0);
+  // no sign of life, or the rig quiet: stops at the job's last sign, whatever the clock says
+  for (const kind of ['lost', 'quiet']) assert.equal(say({ kind, clock: at(40) }), `9 min of the 18 min booked | Time up to ${hrs(-3)}, not work done`);
+  assert.equal(say({ kind: 'lost', progress: '4 of 4' }), `4 of 4 | The job's own count, last known ${hrs(-3)}`);
+  // nothing signs it: when it was written stands with it
+  assert.equal(say({ kind: '', ts: at(-300), progress: '4 of 5' }, 'session'), `4 of 5 | The session's own count, written ${hrs(-300)}`);
+  // no signal of its own: runs on while the rig sends, stops when it doesn't
+  assert.equal(bar({ kind: 'unknown', ts: undefined }).at, NaN);
+  assert.equal(bar({ kind: 'unknown', ts: undefined, dead: true, clock: at(40) }).used, 11 * L.MIN);
+  // nothing to draw one from
+  for (const o of [{ end: NaN }, { start: undefined }, { end: at(-12) }, { start: undefined, end: undefined, progress: 'reading' }]) assert.equal(bar(o), null);
+  assert.equal(bar({ end: NaN, progress: '1 of 3' }).kind, 'steps');
+});
+
+test('rigState: the last moment the rig was known to be sending', () => {
+  const m = (min) => new Date(NOW + min * L.MIN).toISOString();
+  const known = (writer, cut) => (L.rigState({ now: m(0), writer }, NOW, NOW, cut).known - NOW) / L.MIN;
+  assert.equal(known({ pushed_at: m(-25), alive_at: m(-1), sessions_at: m(-1) }), 0); // bookings are sent on a change, so 25 min is no silence
+  assert.equal(known({ pushed_at: m(-25), alive_at: m(-20), sessions_at: m(-20) }), -20);
+  assert.equal(known({ pushed_at: m(-200), alive_at: m(-190), sessions_at: m(-190) }), -200);
+  assert.equal(known({ pushed_at: m(-1), alive_at: m(-1), sessions_at: m(-1) }, true), 0);
+});
+
 test('a job that ended with an error reads Failed, and counts with the failed sessions', () => {
   const job = (name, end) => [{ project: 'localllm', job: name, event: 'claim', ts: iso(-9), eta_end: iso(1) }, { project: 'localllm', job: name, event: 'start', ts: iso(-9) },
     { project: 'localllm', job: name, event: 'end', ts: iso(-5), ...end }];

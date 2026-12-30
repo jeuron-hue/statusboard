@@ -317,6 +317,29 @@ td.words .job ~ .with{color:var(--ink)}
 #r-baton.off small,#r-baton.off .muted,#r-baton.off .al.a-unknown,#r-baton.off td::before,#r-baton.off .says td,#r-baton.off .job ~ .with{color:var(--off-ink)}
 #r-baton.off .st.s-running{background:transparent;color:var(--off-ink);border:1px dashed var(--off-ink)}
 #r-baton.off .al.a-quiet{border-color:var(--off-ink)}
+/* a running row's bar, one colour on the glass like the rest, so its parts differ in shape. Steps are
+   blocks: done is solid, the one in work a small block in a frame, the rest empty frames. Booked time
+   is a thin striped scale between two ticks. Past the slot a tall mark stands at its end and dots run
+   on from it. A bar that has stopped is grey, and nothing on it is solid. */
+.prog{--b:var(--scr-ink);--b2:var(--scr-muted);display:block;max-width:22em;margin:5px 0 3px}
+.prog b{display:block;margin-top:3px;font-size:14px;line-height:18px}
+.lane{display:flex;box-sizing:border-box}
+.lane i{flex:1 1 0;box-sizing:border-box;min-width:3px}
+.b-steps{gap:2px;height:16px}
+.b-steps i{border:1px solid var(--b2)}
+.b-steps .done{background:var(--b);border-color:var(--b)}
+.b-steps .doing{min-width:10px;padding:3px;border:2px solid var(--b);background:var(--b) content-box}
+.b-time{height:12px;padding:3px 0;border:solid var(--b2);border-width:0 2px}
+.b-time .used{background:repeating-linear-gradient(115deg,var(--b2) 0 2px,transparent 2px 6px);border-right:2px solid var(--b)}
+.b-time .left{border-bottom:1px solid var(--b2)}
+.b-past{border-right:0}
+.b-past .used{border-right:0}
+.b-past .over{min-width:10px;margin:-3px 0;border-left:3px solid var(--b);background:radial-gradient(circle at 4px 3px,var(--b) 1.5px,transparent 2px) 0 50%/7px 6px repeat-x}
+.p-off,#r-baton.off .prog{--b:var(--off-ink);--b2:var(--off-face)}
+#r-baton .p-off b{color:var(--scr-muted)}
+#r-baton.off .prog b{color:var(--off-ink)}
+.p-off .b-steps .done{background:repeating-linear-gradient(90deg,var(--b) 0 1px,transparent 1px 3px)}
+.p-off .b-steps .doing{background:none;border-style:dashed}
 /* the glass in its bezel, on wide screens built from the cells' own borders */
 @media(min-width:1080px){
   #r-baton tr > :first-child{border-left:10px solid var(--black);padding-left:14px}
