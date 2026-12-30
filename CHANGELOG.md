@@ -2,6 +2,18 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.19.0, 30/12/26 1728 hrs, Progress tab
+- Each live card on the Progress tab has a Done button beside its way in. It tells whoever posts the card that you did it, so they put up the next matter. Drop still says that you don't want the notice.
+- A done notice moves to a section of its own, Done, above Dropped, and no longer counts in Needs you, Blocked, Next date or the tab's number. Undo, Put back and Seen work as they do for Drop.
+- Done notices that are over (seen, and the card has something new) fold under Show earlier.
+- Done has a tick and Drop is now an outline at the far end, so the two are not easily mixed up. In a narrow card, Open channel has a line of its own above them.
+- Done covers the big line of a card only, as Drop does. If the card changed since the page read it, or the board does not answer, nothing is marked and the card says so.
+- A tile on the Apps tab that shows such a card says "Done".
+- Mended for both buttons: a notice that was seen, put back, pressed again and undone before the next scan now still reaches whoever posts it as put back.
+- Database: migration 0016 (the same table, with done told apart from dropped, and one press more for the page). It is applied. The drops made so far stay as they are.
+- The note on migration 0015 now says that it is applied.
+- Tests for marking done, undoing, putting back and a press that is not kept.
+
 ## v0.18.0, 29/12/26 2334 hrs, Progress tab
 - Each live card on the Progress tab has a Drop button. It tells whoever posts the card to drop that notice, and they read it at their next scan.
 - A dropped notice moves to a section of its own, Dropped, under the cards that need you and the ones on track. It is switched off there, and no longer counts in Needs you, Blocked, Next date or the tab's number.
