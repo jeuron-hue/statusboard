@@ -171,7 +171,7 @@ a.push:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
 /* no fresh reading: the window is dark and the dial is switched off */
 .readout.r-off b{background:var(--off);color:var(--off-ink)}
 /* free space: warn mark (100 GB or less) in amber, stop mark (40 GB or less) in red */
-.readouts.disks{grid-template-columns:repeat(2,minmax(0,1fr))}
+.readouts.disks,#m-readouts{grid-template-columns:repeat(2,minmax(0,1fr))}
 .dial{margin:4px 0 0;border:3px solid var(--black);border-radius:5px 5px 0 0;border-bottom-width:5px;background:url(../img/dial.svg) center/100% 100% no-repeat,var(--face);overflow:hidden}
 .dial svg{display:block;width:100%;height:auto}
 .dial.off{background:url(../img/dial-dead.svg) center/100% 100% no-repeat,var(--off-face)}
@@ -281,19 +281,15 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
 .work{display:block}
 .words{overflow-wrap:anywhere;min-width:7em}
 .wide{min-width:12em}
-/* the LLM tab's figures line up at the right of their column */
-td.num,#m-table thead th:nth-child(n+9){text-align:right}
 #m-table .words{min-width:6em}
-/* the model's limits: one table at every width. Off wants his eye, so it is amber; not known is dark */
-.limits{max-width:900px}
-.limits tbody th{padding:9px 8px;border-top:1px solid var(--line);vertical-align:top;font:700 14px/18px var(--font-sans);overflow-wrap:anywhere}
-.limits :is(th:nth-child(n+3),td.num){text-align:right}
-.limits td small{display:block;color:var(--ink-muted);font:12px/16px var(--font-sans);white-space:normal}
-.limits.off{background:var(--off);border-color:var(--off-dim)}
-.limits.off :is(th,td,small){color:var(--off-ink);border-color:var(--off-dim)}
+/* the model's rails: one table at every width. Off wants his eye, so it is amber; not known is dark */
+.rails{max-width:640px}
+.rails tbody th{padding:9px 8px;border-top:1px solid var(--line);vertical-align:top;font:700 14px/18px var(--font-sans);overflow-wrap:anywhere}
+.rails td small{display:block;color:var(--ink-muted);font:12px/16px var(--font-sans);white-space:normal}
+.rails.off{background:var(--off);border-color:var(--off-dim)}
+.rails.off :is(th,td,small){color:var(--off-ink);border-color:var(--off-dim)}
 .st.s-off{background:var(--l-amber)}
 td.t .ran{display:block;margin:0;font-family:var(--font-sans);line-height:16px;white-space:normal}
-td.num{white-space:nowrap;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 .words small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px}
 /* a session that works on a running job shares the job's row: its facts sit under the job's, in each column */
 td.t .with,td .with{display:block;margin:2px 0 0;font-family:var(--font-sans);font-size:12px;line-height:16px;white-space:normal;overflow-wrap:anywhere}
@@ -386,7 +382,6 @@ td.words .job ~ .with{color:var(--ink)}
   .stack .words,#m-table .words{min-width:0}
   .stack .ses{background:var(--steel-2)} .ses td{background:transparent}
   td.t small:not(.ran){display:inline;margin-right:6px}
-  td.num{text-align:left}
   /* the green screen in its bezel */
   .stack :is(#r-baton,#m-running){margin-top:12px;padding:12px 12px 14px;border:11px solid var(--black);border-bottom-width:16px;border-radius:26px;background:radial-gradient(ellipse at 50% 35%,var(--scr-glow),var(--scr) 78%)}
   .stack :is(#r-baton,#m-running).off{background:var(--off)}
@@ -472,7 +467,7 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
   .tabs [role=tab]{flex:1 1 auto;width:auto;font-size:16px;padding:4px 2px;white-space:nowrap}
   .count{padding:0 5px}
   .bar{padding:8px}
-  .limits :is(th,td),.limits tbody th{padding-inline:5px}
+  .rails :is(th,td),.rails tbody th{padding-inline:5px}
   #a-bar p{flex-basis:100%}
   #a-add{flex:1}
   .namer label,.ahead .none{flex-basis:100%}
@@ -507,6 +502,7 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
   main{max-width:1320px;padding:16px 24px 40px}
   .tabs{grid-template-columns:repeat(6,minmax(0,112px))}
   .readouts{grid-template-columns:repeat(3,minmax(0,320px))}
+  #m-readouts{grid-template-columns:repeat(4,minmax(0,1fr))}
   /* the rig's counters and dials share one desk */
   #panel-rig{display:flex;flex-wrap:wrap;justify-content:space-between}
   #panel-rig>*{flex:0 0 100%}

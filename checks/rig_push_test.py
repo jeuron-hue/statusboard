@@ -731,14 +731,17 @@ class Model(unittest.TestCase):
 
     def test_every_agreed_field_and_word_goes_along(self):
         full = self.session(kind='task', status='ended', how='context full', end=self.at(-2), model='qwen4', device='Phone',
-                            progress='3 of 9 steps', calls=12, files_changed=0, tokens=123456, tokens_per_s=31.5)
-        self.assertEqual(rm.clean(dict(full, prompt='secret', title='secret', file='secret'), self.now), full)
+                            progress='3 of 9 steps')
+        self.assertEqual(rm.clean(dict(full, prompt='secret', title='secret', file='secret', until=self.at(9), calls=12, files_changed=0, tokens=123456, tokens_per_s=31.5), self.now), full)
         for k, words in (('kind', rm.KINDS), ('how', rm.HOW), ('device', ('Rig', 'Phone', 'Laptop', 'Automatic'))):
             for w in words:
                 self.assertEqual(rm.clean(dict(full, **{k: w}), self.now)[k], w)
         for w in ('queued', 'running', 'waiting', 'idle'):
             s = rm.clean(dict(full, status=w), self.now)
             self.assertEqual((s['status'], 'end' in s, 'how' in s), (w, False, False))
+        for w in ('queued', 'running', 'waiting', 'idle'):  # the expected end, also one that has passed
+            for until in (self.at(45), self.at(-5)):
+                self.assertEqual(rm.clean(self.session(status=w, until=until), self.now)['until'], until)
         queued = self.session(status='queued', start=None)
         self.assertNotIn('start', rm.clean(queued, self.now))
 
@@ -751,9 +754,10 @@ class Model(unittest.TestCase):
 
     def test_a_bad_value_elsewhere_drops_that_field_only(self):
         ok = self.session(status='ended')
-        for bad in ({'how': 'finished'}, {'how': ['done']}, {'end': self.at(60)}, {'end': self.at(-90)}, {'device': 'Tablet'}, {'device': 5}, {'model': ''}, {'model': 'D:\\x\\y.gguf'},
-                    {'calls': -1}, {'calls': True}, {'tokens': 1.5}, {'tokens': '12'}, {'files_changed': 10 ** 16}, {'tokens_per_s': float('nan')}, {'tokens_per_s': -1}, {'tokens_per_s': True}):
+        for bad in ({'how': 'finished'}, {'how': ['done']}, {'end': self.at(60)}, {'end': self.at(-90)}, {'device': 'Tablet'}, {'device': 5}, {'model': ''}, {'model': 'D:\\x\\y.gguf'}):
             self.assertEqual(rm.clean(dict(ok, **bad), self.now), ok, bad)
+        for until in ('x', 5, '2027-01-01T10:00:00', self.at(-60), self.at(-90)):  # unreadable, or not after the start
+            self.assertEqual(rm.clean(self.session(until=until), self.now), self.session(), until)
 
     def test_progress_never_names_a_file_or_a_folder(self):
         for p in ('reading report.docx', 'E:\\notes\\x', 'notes/bank 2 of 3', '/home', '3 of 9 in x.py', 'a ' * 40 + 'will.pdf'):
@@ -773,7 +777,7 @@ class Model(unittest.TestCase):
 
     def limits_file(self, **over):  # made-up values, never the real ones: this repo is public
         return dict({'written': self.at(-1), 'always_on': 'Made-up line.', 'limits': [
-            {'name': 'time', 'on': False, 'since': self.at(-90), 'values': {'order': 7, 'chat': 'none'}}, {'name': 'loop_stop', 'on': True, 'since': self.at(-900)}]}, **over)
+            {'name': 'time', 'on': False, 'since': self.at(-90)}, {'name': 'loop_stop', 'on': True, 'since': self.at(-900)}]}, **over)
 
     def test_the_limits_go_along_and_are_no_session(self):
         d = self.limits_file()
@@ -805,9 +809,9 @@ class Model(unittest.TestCase):
         got = lambda *entries, **over: rm.clean_limits(self.limits_file(limits=list(entries), **over), self.now)
         for bad in ({'on': 'yes'}, {'on': 1}, {'on': None}):  # no clear on or off: left out, never guessed
             self.assertEqual(got(dict(entry, **bad))['limits'], [], bad)
-        full = dict(entry, values={'chat': 3, 'task': 2.5, 'order': 'none', 'image': 0}, since=self.at(-5))
-        self.assertEqual(got(dict(full, path='C:\\x', note='secret'))['limits'], [full])
-        self.assertEqual(got(dict(entry, values={'chat': '3', 'task': True, 'order': -1, 'other': 4}, since='x'))['limits'], [entry])
+        full = dict(entry, since=self.at(-5))
+        self.assertEqual(got(dict(full, path='C:\\x', note='secret', values={'chat': 3}, until='this task'))['limits'], [full])  # on or off, never a number
+        self.assertEqual(got(dict(entry, since='x'))['limits'], [entry])
         d = got(entry, {'name': 'made_up', 'on': True}, 'x', {'name': ['time']})
         self.assertEqual((d['limits'], d['other']), ([entry], 3))
         self.assertNotIn('always_on', got(always_on='Only in C:\\somewhere'))

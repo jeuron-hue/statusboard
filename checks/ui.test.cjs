@@ -74,7 +74,8 @@ function fakeSupabase(opts) {
       if (name === 'board_rig') return { data: opts.data.rig, error: null };
       if (name === 'board_news') return { data: opts.data.news || { latest: null }, error: null };
       if (name === 'board_relay') return opts.relayError ? { data: null, error: opts.relayError } : { data: opts.data.relay || { members: [], pairs: [], flow: [] }, error: null };
-      if (name === 'board_llm') return opts.llmError ? { data: null, error: opts.llmError } : { data: opts.data.llm || { sessions: [], writer: { sent_at: null, unread: 0, more: 0 } }, error: null };
+      if (name === 'board_llm') calls.rails = args && args.p_rails;
+      if (name === 'board_llm') return opts.llmError ? { data: null, error: opts.llmError } : { data: { ...(opts.data.llm || { sessions: [], writer: { sent_at: null, unread: 0, more: 0 } }), ...(args.p_rails ? { rails: opts.data.rails || null } : {}) }, error: null };
       if (name === 'board_apps') return opts.appsError ? { data: null, error: opts.appsError } : { data: opts.data.apps || { apps: [], live: {} }, error: null };
       if (name === 'board_apps_arrange') {
         if (opts.save) { const answer = await opts.save(args); if (answer) return answer; }
@@ -1649,14 +1650,20 @@ test('no em dashes anywhere on the page once drawn', () => page({ signedIn: true
   assert.doesNotMatch(d.body.textContent, /\u2014/);
 }));
 
-// ---------- LLM tab (01/01/27): the local model's own sessions ----------
+// ---------- LLM tab (01/01/27): a quick look at the local model ----------
+// The sample board with a rig that sends, so that the rig's own counter is lit.
+function modelData(now) {
+  const data = sampleData(now);
+  data.rig.writer = { pushed_at: new Date(now - 60e3).toISOString() };
+  return data;
+}
 function sampleModel(now) {
   const m = (min) => new Date(now + min * 60e3).toISOString();
   const s = (id, kind, status, over) => ({ id, kind, status, who: 'Gary', device: 'Rig', model: 'sample-30b', start: m(-130), last_seen: m(-2), ...over });
   return { now: m(0), writer: { sent_at: m(-1), unread: 0, more: 0 }, sessions: [
     s('chat-7', 'chat', 'idle', { device: 'Phone', start: m(-45) }),
-    s('task-3', 'task', 'running', { progress: '3 of 9 steps', calls: 1204, files_changed: 2, tokens: 1234567, tokens_per_s: 31.5 }),
-    s('order-2', 'order', 'waiting', {}), s('order-3', 'order', 'queued', { start: undefined, who: 'Automatic', device: 'Automatic' }),
+    s('task-3', 'task', 'running', { progress: '3 of 9 steps', until: m(45), tokens: 1234567 }),
+    s('order-2', 'order', 'waiting', { until: m(-20) }), s('order-3', 'order', 'queued', { start: undefined, who: 'Automatic', device: 'Automatic' }),
     s('task-1', 'task', 'ended', { how: 'done', end: m(-60), last_seen: m(-60) }), s('task-2', 'task', 'ended', { how: 'error', end: m(-90), last_seen: m(-90) }), s('img-1', 'image', 'ended', { device: undefined, model: '<b>x</b>' }),
   ] };
 }
@@ -1664,7 +1671,7 @@ const modelRows = (d, id) => [...d.querySelectorAll(`#${id} ${DATA}`)].map(text)
 const modelHead = (d, id) => text(d.querySelector(`#${id} .sec`));
 
 test('LLM tab: running first, then waiting and idle, ended ones folded, each with its own counts', () => {
-  const now = Date.now(), data = sampleData(now);
+  const now = Date.now(), data = modelData(now);
   const hrs = (min) => L.hrs(now + min * 60e3, now);
   data.llm = sampleModel(now);
   return page({ signedIn: true, data }, async ({ d, calls }) => {
@@ -1673,18 +1680,19 @@ test('LLM tab: running first, then waiting and idle, ended ones folded, each wit
     d.getElementById('tab-llm').click();
     assert.equal(d.getElementById('panel-llm').hidden, false);
     assert.equal(d.getElementById('panel-rig').hidden, true);
-    assert.equal(text(d.getElementById('m-readouts')), `Running now Task task-3, Rig Waiting or idle 3 1 waiting, 1 queued, 1 idle Last ended Done Task, ${hrs(-60)}`);
+    assert.equal(text(d.getElementById('m-readouts')).replace(/^The rig .*?(?=Running now)/, ''), `Running now Task task-3, Rig until about ${hrs(45)} Waiting or idle 3 1 waiting, 1 queued, 1 idle Last ended Done Task, ${hrs(-60)}`);
     assert.ok(d.querySelector('#m-readouts .r-ok') && !d.querySelector('#m-readouts .r-off'));
     assert.equal(d.getElementById('m-note').childElementCount, 0);
     assert.equal(modelHead(d, 'm-running'), 'Running 1 running');
     assert.equal(d.getElementById('m-running').className, '');
     const [run] = modelRows(d, 'm-running');
-    assert.match(run, /^Task task-3 sample-30b Rig Gary .* 2 h 10 min ago Running 2 min ago .* hrs 3 of 9 steps 1,204 2 1,234,567 31\.5$/);
+    assert.match(run, /^Task task-3, sample-30b Rig Gary .* 2 h 10 min ago .* expected, in 45 min Running 3 of 9 steps 2 min ago .* hrs$/);
+    assert.doesNotMatch(text(d.getElementById('panel-llm')), /1,?234,?567|Calls|Files changed/); // figures are Local LLM's
     assert.equal(modelHead(d, 'm-open'), 'Waiting or idle 1 waiting, 1 queued, 1 idle');
     const open = modelRows(d, 'm-open');
-    assert.match(open[0], /^Work order order-2 .* Waiting 2 min ago/);
-    assert.match(open[1], /^Work order order-3 sample-30b Automatic Not yet Queued /); // who and device are one word, said once
-    assert.match(open[2], /^Chat chat-7 sample-30b Phone Gary .* Idle Open, not in use /);
+    assert.match(open[0], /^Work order order-2, .* expected, 20 min over Waiting 2 min ago/);
+    assert.match(open[1], /^Work order order-3, sample-30b Automatic Not yet Queued /); // who and device are one word, said once
+    assert.match(open[2], /^Chat chat-7, sample-30b Phone Gary .* Idle Open, not in use /);
     // ended: folded until he opens it, and it stays open over a refresh
     const fold = () => d.getElementById('m-ended-sum');
     assert.equal(text(fold()), 'Ended 3, 1 with an error Show');
@@ -1695,9 +1703,9 @@ test('LLM tab: running first, then waiting and idle, ended ones folded, each wit
     assert.equal(d.getElementById('m-ended').hidden, false);
     assert.equal(fold().getAttribute('aria-expanded'), 'true');
     const ended = modelRows(d, 'm-ended');
-    assert.match(ended[0], /^Task task-1 .* after 1 h 10 min Done$/);
-    assert.match(ended[1], /^Task task-2 .* after 40 min Error$/);
-    assert.match(ended[2], /^Image img-1 <b>x<\/b> Gary .* Not given Ended How was not given$/); // text, never markup
+    assert.match(ended[0], /^Task task-1, .* after 1 h 10 min Done$/);
+    assert.match(ended[1], /^Task task-2, .* after 40 min Error$/);
+    assert.match(ended[2], /^Image img-1, <b>x<\/b> Gary .* Not given Ended How was not given$/); // text, never markup
     assert.deepEqual([...d.querySelectorAll('#m-ended .st')].map((x) => x.className), ['st s-done', 'st s-failed', 'st s-done']);
     assert.equal(d.querySelectorAll('#panel-llm a').length, 0);
     // it is a list of its own: nothing of it on the Rig tab
@@ -1705,30 +1713,32 @@ test('LLM tab: running first, then waiting and idle, ended ones folded, each wit
   });
 });
 
-test('LLM tab: before the first list it says so, and looks switched off', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
+test('LLM tab: before the first list it says so, and looks switched off', () => page({ signedIn: true, data: modelData(Date.now()) }, async ({ d }) => {
   assert.equal(d.getElementById('count-llm').hidden, true);
-  assert.equal(text(d.getElementById('m-readouts')), 'Running now No reading No list yet Waiting or idle No reading No list yet Last ended No reading No list yet');
+  const shown = text(d.getElementById('m-readouts'));
+  assert.match(shown, /^The rig In use gate-rerun \(World Sim\) has the rig's card until about /); // known without the list
+  assert.equal(shown.slice(shown.indexOf('Running now')), 'Running now No reading No list yet Waiting or idle No reading No list yet Last ended No reading No list yet');
   assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
-  assert.match(text(d.getElementById('m-note')), /^Nothing here yet The rig has not sent this list yet, so the board can't tell whether the model is in use\. .*the new sender, and UI-6/);
+  assert.match(text(d.getElementById('m-note')), /^Nothing here yet The rig has not sent this list yet, so the board can't tell what the model itself is doing\. It comes with UI-6 /);
   assert.equal(text(d.querySelector('#m-table tbody')), 'Running not known No list from the rig yet.');
   assert.equal(d.getElementById('m-running').className, 'off');
   assert.equal(d.querySelectorAll('#m-table tbody').length, 1);
-  assert.doesNotMatch(text(d.getElementById('panel-llm')), /[Nn]othing is running|No session|None/); // no claim that the model is free
+  assert.doesNotMatch(text(d.getElementById('m-table')) + text(d.getElementById('m-readouts')), /[Nn]othing is running|No session|None/); // no claim on the model's own sessions
 }));
 
 test('LLM tab: an empty list is a reading: no session', () => {
-  const now = Date.now(), data = sampleData(now);
+  const now = Date.now(), data = modelData(now);
   data.llm = { ...sampleModel(now), sessions: [] };
   return page({ signedIn: true, data }, async ({ d }) => {
-    assert.equal(text(d.getElementById('m-readouts')), 'Running now None No session running Waiting or idle 0 No other open Last ended None None on the list');
+    assert.match(text(d.getElementById('m-readouts')), /Running now None No session running Waiting or idle 0 No other open Last ended None None on the list$/);
     assert.equal(d.querySelectorAll('#m-readouts .r-off, #m-note .note').length, 0);
-    assert.equal(text(d.querySelector('#m-table table')).replace(/^.*Token\/s /, ''), 'Running 0 running Nothing is running now. Waiting or idle none No other session is open.');
+    assert.equal(text(d.querySelector('#m-table table')).replace(/^.*Last seen alive /, ''), 'Running 0 running Nothing is running now. Waiting or idle none No other session is open.');
     assert.equal(d.getElementById('count-llm').hidden, true);
   });
 });
 
 test('LLM tab: no sign of life, a list that stopped, files not read and a failed read', () => {
-  const now = Date.now(), data = sampleData(now);
+  const now = Date.now(), data = modelData(now);
   const m = (min) => new Date(now + min * 60e3).toISOString();
   data.llm = sampleModel(now);
   data.llm.sessions[1].last_seen = m(-20);
@@ -1738,10 +1748,10 @@ test('LLM tab: no sign of life, a list that stopped, files not read and a failed
     const again = async () => { d.querySelector('#m-fresh button').click(); await settle(); };
     // one dead session: in running, red, and not counted as running
     assert.equal(modelHead(d, 'm-running'), 'Running 0 running, 1 with no sign of life');
-    assert.match(text(d.getElementById('m-readouts')), /^Running now Not known 1 with no sign of life /);
+    assert.match(text(d.getElementById('m-readouts')), / Running now Not known 1 with no sign of life /);
     assert.ok(d.querySelector('#m-readouts .r-stop'));
-    assert.match(modelRows(d, 'm-running')[0], / Running No sign of life Last seen /);
-    assert.match(text(d.getElementById('m-note')), /^Not read 2 files could not be read at the last send\. A session may be missing here, or a session or limit may show an old state\.$/);
+    assert.match(modelRows(d, 'm-running')[0], / expected when last seen Running 3 of 9 steps No sign of life Last seen /);
+    assert.match(text(d.getElementById('m-note')), /^Not read 2 files could not be read at the last send\. A session may be missing here, or something here may show an old state\.$/);
     assert.match(text(d.getElementById('m-ended')), /5 more not shown, since the list is full\.$/);
 
     // the list stopped while the session still signed: nobody can tell, and nothing glows
@@ -1751,9 +1761,9 @@ test('LLM tab: no sign of life, a list that stopped, files not read and a failed
     await again();
     assert.equal(modelHead(d, 'm-running'), 'Running not known, 1 open when the list last came');
     assert.equal(d.getElementById('m-running').className, 'off');
-    assert.match(modelRows(d, 'm-running')[0], / Not known now Last seen /);
+    assert.match(modelRows(d, 'm-running')[0], / expected when last seen Running 3 of 9 steps Not known now Last seen /);
     assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
-    assert.match(text(d.getElementById('m-readouts')), /^Running now Not known List last came /);
+    assert.match(text(d.getElementById('m-readouts')), / Running now Not known List last came /);
     assert.match(text(d.getElementById('m-note')), /^List stopped This list last came .* only this list has stopped, so the board can't tell/);
     data.llm.sessions = [];
     await again();
@@ -1772,7 +1782,7 @@ test('LLM tab: no sign of life, a list that stopped, files not read and a failed
   });
 });
 
-test('LLM tab: a database without the list yet fails on this tab only', () => page({ signedIn: true, data: sampleData(Date.now()), llmError: { code: 'PGRST202', message: 'no function' } }, async ({ d, calls }) => {
+test('LLM tab: a database without the list yet fails on this tab only', () => page({ signedIn: true, data: modelData(Date.now()), llmError: { code: 'PGRST202', message: 'no function' } }, async ({ d, calls }) => {
   assert.equal(text(d.getElementById('m-err')), "Could not read the model's sessions.");
   assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
   assert.equal(d.getElementById('m-table').childElementCount, 0);
@@ -1780,30 +1790,82 @@ test('LLM tab: a database without the list yet fails on this tab only', () => pa
   assert.ok(d.querySelectorAll('#r-baton tr').length > 1);
 }));
 
-// Made-up values, never the real ones: this repo is public.
-test("LLM tab: the model's limits, shown only, and never on when that is not known", () => {
-  const data = sampleData(Date.now()), opts = { signedIn: true, data }, now = Date.now(), m = (min) => new Date(now + min * 60e3).toISOString();
+test('LLM tab: is the rig free, by every booking on the Rig tab', () => {
+  const now = Date.now(), data = modelData(now), m = (min) => new Date(now + min * 60e3).toISOString();
+  const first = (d) => d.querySelector('#m-readouts .readout');
+  const opts = { signedIn: true, data };
+  data.rig.lines = [{ project: 'worldsim', job: 'sample-gate', event: 'claim', ts: m(-30), planned_start: m(-20), eta_end: m(40), holds: ['gpu', '8080'] }, { project: 'worldsim', job: 'sample-gate', event: 'start', ts: m(-20) }];
   return page(opts, async ({ d }) => {
     const again = async () => { d.querySelector('#m-fresh button').click(); await settle(); };
-    const box = d.getElementById('m-limits'), states = () => [...box.querySelectorAll('[data-l=State]')].map(text);
-    assert.equal(text(box), "Limits The rig sends no limits now, so the board can't tell which are on.");
-
-    data.llm = { ...sampleModel(now), limits: { written: m(-2), always_on: 'Always on: made-up rule.', other: 1, limits: [
-      { name: 'tool_calls', on: true, since: m(-60), values: { order: 7, chat: 1234 } }, { name: 'time', on: false, values: { order: 8, chat: 'none' } },
-      { name: 'loop_stop', on: true }, { name: 'same_call', on: true }] } };
+    assert.equal(text(first(d)), `The rig In use sample-gate (World Sim) has the rig's card until about ${L.hrs(now + 40 * 60e3, now)}.`);
+    assert.equal(first(d).className.trim(), 'readout');
+    data.rig.writer = { pushed_at: m(-200) };
     await again();
-    assert.deepEqual([...box.querySelectorAll('tbody tr')].slice(0, 2).map(text).map((t) => t.replace(/\d{2}\/\d{2}\/\d{2} \d{4} hrs/, 'T')), ['Tool calls On Since T 7 1,234', 'Files changed Not given']);
-    assert.match(text(box), /^Limits 3 on, 1 off, 5 not given\. Written on the rig .* Time Off 8 min if on none if on /);
-    assert.match(text(box), / Always on: made-up rule\. The rig names 1 more that this board doesn't know yet\. This only shows them\. /);
-    assert.equal(box.querySelectorAll('button, input, a, select').length, 0); // no switch
+    assert.match(text(first(d)), /^The rig Not known When the rig last sent, .* sample-gate \(World Sim\) had the card\.$/);
+    data.rig.lines = [];
+    await again();
+    assert.match(text(first(d)), /^The rig Not known /); // silent is never free
+    assert.ok(first(d).classList.contains('r-off'));
+  });
+});
 
-    for (const stop of [() => { data.llm.limits.written = m(-13); }, () => { data.llm.limits.written = m(-2); data.llm.writer.sent_at = m(-15); data.llm.limits.written = m(-16); }, () => { data.llm = { ...data.llm, writer: { sent_at: m(-1) } }; data.llm.limits.written = m(-1); opts.llmError = { code: 'x', message: 'network' }; }]) {
+// Made-up states, never the real ones: this repo is public.
+const PHONE_UA = 'Mozilla/5.0 (Linux; Android 16) Chrome/140', WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140';
+test('LLM tab: no rails on the phone, and they are not even asked for', () => {
+  const data = sampleData(Date.now());
+  data.llm = sampleModel(Date.now());
+  data.rails = { written: new Date().toISOString(), limits: [{ name: 'time', on: false }] };
+  return page({ signedIn: true, data, ua: PHONE_UA }, async ({ d, w, calls }) => {
+    assert.equal(calls.rails, false);
+    assert.equal(d.getElementById('m-rails').childNodes.length, 0);
+    assert.doesNotMatch(text(d.getElementById('panel-llm')), /rails?\b/i);
+    w.localStorage.setItem('statusboard-this-is-the-rig', 'yes'); // the mark alone is not enough on a phone
+    d.querySelector('#m-fresh button').click();
+    await settle();
+    assert.equal(calls.rails, false);
+    assert.equal(d.getElementById('m-rails').childNodes.length, 0);
+  });
+});
+
+test('LLM tab: rails on the rig, once he has said that it is the rig, and never on when that is not known', () => {
+  const data = sampleData(Date.now()), opts = { signedIn: true, data, ua: WINDOWS_UA }, now = Date.now(), m = (min) => new Date(now + min * 60e3).toISOString();
+  return page(opts, async ({ d, w, calls }) => {
+    const again = async () => { d.querySelector('#m-fresh button').click(); await settle(); };
+    const box = d.getElementById('m-rails'), states = () => [...box.querySelectorAll('[data-l=State]')].map(text);
+    // a Windows computer that is not marked, such as the laptop: one line, no rails, none asked for
+    assert.equal(text(box), 'The rails show on the rig only. This is the rig');
+    assert.equal(calls.rails, false);
+    d.getElementById('m-rig-yes').click();
+    assert.match(text(box), /^Rails Loading\. /);
+    assert.equal(d.activeElement.id, 'm-rig-no');
+    await settle();
+    assert.equal(calls.rails, true);
+    assert.equal(w.localStorage.getItem('statusboard-this-is-the-rig'), 'yes');
+    assert.equal(text(box), "Rails The rig sends no rails now, so the board can't tell which are on. This browser is marked as the rig. Not the rig");
+
+    data.llm = sampleModel(now);
+    data.rails = { written: m(-2), always_on: 'Always on: made-up rule.', other: 1, limits: [
+      { name: 'tool_calls', on: true, since: m(-60), values: { order: 7, chat: 1234 } }, { name: 'time', on: false }, { name: 'loop_stop', on: true }, { name: 'same_call', on: true }] };
+    await again();
+    assert.deepEqual([...box.querySelectorAll('tbody tr')].slice(0, 2).map(text).map((t) => t.replace(/\d{2}\/\d{2}\/\d{2} \d{4} hrs/, 'T')), ['Limit on tool calls On Since T', 'Limit on files changed Not given']);
+    assert.match(text(box), /^Rails 3 on, 1 off, 5 not given\. Written on the rig .* Limit on time Off /);
+    assert.match(text(box), / Always on: made-up rule\. The rig names 1 more that this board doesn't know yet\. This browser /);
+    assert.doesNotMatch(text(box), /1,?234/); // on or off, no numbers
+    assert.equal(box.querySelectorAll('input, a, select, table button').length, 0); // no switch yet
+
+    for (const stop of [() => { data.rails.written = m(-13); }, () => { data.llm.writer.sent_at = m(-15); data.rails.written = m(-16); }, () => { data.llm = sampleModel(now); data.rails.written = m(-1); opts.llmError = { code: 'x', message: 'network' }; }]) {
       stop();
       await again();
-      assert.equal(box.querySelector('table').className, 'limits off');
+      assert.equal(box.querySelector('table').className, 'rails off');
       assert.ok(states().every((t) => t.startsWith('Not known')), states().join());
-      assert.match(text(box), /^Limits Not known now\. Last written on the rig /);
-      assert.doesNotMatch(text(box), /1,234|made-up rule|\d on, /);
+      assert.match(text(box), /^Rails Not known now\. Last written on the rig /);
+      assert.doesNotMatch(text(box), /made-up rule|\d on, /);
     }
+    opts.llmError = null;
+    d.getElementById('m-rig-no').click(); // the way back, and what was read goes with it
+    assert.equal(text(box), 'The rails show on the rig only. This is the rig');
+    await again();
+    assert.equal(calls.rails, false);
+    assert.equal(w.localStorage.getItem('statusboard-this-is-the-rig'), null);
   });
 });

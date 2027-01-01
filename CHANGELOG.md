@@ -2,6 +2,14 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.23.0, 01/01/27 2211 hrs, LLM tab
+- The LLM tab is a quick look now. First comes whether the rig is free, by every booking of every project, and "Not known" when the rig is silent. It works already, without the session files.
+- Each session shows its kind, where it came from, since when, until when if that is known, and how it ended. Tokens, speed, calls and files changed are gone: they are in Local LLM's own page.
+- The limits are called Rails: on or off and since when, no numbers. They show only when statusboard is open on the rig, and the phone does not even fetch them.
+- On a Windows computer one line at the end has a button, This is the rig. That browser remembers it, and Not the rig takes it back.
+- Rig: tools/rig_llm.py takes the new time a session is expected to end, and drops the figures. The sender that is on the rig now still works, so this can wait.
+- Database: migration 0019 (four empty columns go, one comes, and the page has to ask for the rails). It is applied.
+
 ## v0.22.0, 01/01/27 2129 hrs, LLM tab
 - The limits that the rig's own model works under stand under its sessions on the LLM tab: which are on, which are off and since when, and the value of each for a work order and for a chat.
 - They are only shown. They are switched on the rig, in Local LLM's own page.

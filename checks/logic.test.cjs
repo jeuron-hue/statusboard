@@ -947,24 +947,42 @@ test("the model's sessions: order, what counts as running, and the 12 minutes fo
   for (const odd of [null, undefined, {}, { sessions: 'x', writer: 3 }]) assert.deepEqual([L.llmView(odd, NaN, NOW).has, L.llmView(odd, NaN, NOW).running.length], [false, 0]);
 });
 
-test('figures read with commas, and one that was not given stays empty', () => {
-  assert.deepEqual([0, 7, 999, 1000, 1234567, 31.5, 1234.5].map(L.figure), ['0', '7', '999', '1,000', '1,234,567', '31.5', '1,234.5']);
-  for (const v of [NaN, undefined, null, '12']) assert.equal(L.figure(v), '');
-});
-
-test("the model's limits: on and off only while they are known, and nothing missing is hidden", () => {
+test("the model's rails: on and off only while they are known, and nothing missing is hidden", () => {
   const at = (min) => new Date(NOW + min * L.MIN).toISOString();
-  const look = (limits, sent = -1, cut) => { const d = { now: at(0), writer: { sent_at: at(sent) }, sessions: [], limits }; return L.llmLimits(d, L.llmView(d, NOW, NOW, cut)); };
-  const list = [{ name: 'text_read', on: true, values: { chat: 1234, order: 'none' } }, { name: 'loop_stop', on: false, since: at(-60), values: { chat: 3 } }, { name: 'time', on: 'yes' }, { name: 'made_up', on: true }, null];
+  const look = (rails, sent = -1, cut) => { const d = { now: at(0), writer: { sent_at: at(sent) }, sessions: [], rails }; return L.llmRails(d, L.llmView(d, NOW, NOW, cut)); };
+  const list = [{ name: 'text_read', on: true, values: { chat: 1234 } }, { name: 'loop_stop', on: false, since: at(-60) }, { name: 'time', on: 'yes' }, { name: 'made_up', on: true }, null];
   const m = look({ written: at(-12), limits: list, other: 1 });
   assert.deepEqual([m.state, m.on, m.off, m.missing, m.rows.length, m.other], ['known', 1, 1, 7, 9, 1]);
-  assert.deepEqual(m.kinds, ['Work order', 'Chat']);
   const row = (key) => m.rows.find((r) => r.key === key);
-  assert.deepEqual(row('text_read').values, ['none', '1,234 MB']);
-  assert.deepEqual([row('loop_stop').on, row('loop_stop').values.join(''), row('time').on], [false, '', null]);
-  assert.deepEqual(look({ written: at(-1), limits: [{ name: 'time', on: true, values: { image: 9 } }] }).kinds, ['Work order', 'Chat', 'Image']);
+  assert.deepEqual([row('text_read').on, row('loop_stop').on, row('loop_stop').since, row('time').on], [true, false, NOW - 60 * L.MIN, null]);
+  assert.doesNotMatch(JSON.stringify(m), /1234|values/); // no numbers
   // the file is old, the list stopped, or the read failed: nobody knows now
   assert.deepEqual([look({ written: at(-13), limits: list }), look({ written: at(-31), limits: list }, -30), look({ written: at(-1), limits: list }, -1, true)].map((x) => x.state), ['old', 'old', 'old']);
   for (const odd of [null, undefined, {}, 'x', { written: 'x', limits: list }, { limits: list }]) assert.equal(look(odd).state, 'never');
-  assert.equal(L.llmLimits({ limits: { written: at(-1), limits: list } }, L.llmView(null, NOW, NOW)).state, 'never');
+  assert.equal(L.llmRails({ rails: { written: at(-1), limits: list } }, L.llmView(null, NOW, NOW)).state, 'never');
+});
+
+test('is the rig free: every project\'s booking counts, and a silent rig is never free', () => {
+  const at = (min) => new Date(NOW + min * L.MIN).toISOString();
+  const run = (project, job, holds, end = 60) => [{ project, job, event: 'claim', ts: at(-40), planned_start: at(-30), eta_end: at(end), holds }, { project, job, event: 'start', ts: at(-30) }];
+  const look = (lines, over = {}) => L.cardNow({ now: at(0), lines, alive: [], sessions: [], writer: { pushed_at: at(over.sent ?? -1), alive_at: at(over.sent ?? -1), sessions_at: at(over.sent ?? -1) }, ...over.data }, NOW, NOW, over.cut, over.model || 0);
+  const free = look([]);
+  assert.deepEqual(free, { word: 'Free', text: 'Nothing is running on it.', tone: 'ok' });
+  const ws = look(run('worldsim', 'sample-gate', ['gpu', '8080']));
+  assert.deepEqual([ws.word, ws.tone], ['In use', '']);
+  assert.match(ws.text, /^sample-gate \(World Sim\) has the rig's card until about \d{4} hrs\.$|^sample-gate \(World Sim\) has the rig's card until about /);
+  assert.equal(look(run('localllm', 'sample', [])).word, 'In use'); // holds nothing named: holds it all
+  const heavy = look(run('worldsim', 'sample-verify', ['heavy']));
+  assert.deepEqual([heavy.word, heavy.text, heavy.tone], ['Card free', 'sample-verify (World Sim) runs without the card.', 'ok']);
+  const next = look([{ project: 'localllm', job: 'later', event: 'claim', ts: at(-5), planned_start: at(1), eta_end: at(60), holds: ['gpu'] }]);
+  assert.match(next.text, /^Nothing is running on it\. Next: later \(Local LLM\), planned for /);
+  // one of the model's sessions runs and nobody booked: the bookings don't tell it all
+  assert.deepEqual([look([], { model: 1 }).word, look(run('localllm', 'chat', ['gpu']), { model: 1 }).word], ['Not known', 'In use']);
+  // past its end it may still run, so it is not free
+  assert.match(look(run('worldsim', 'long', ['gpu'], -20)).text, /When it ends is not known/);
+  for (const v of [look([], { sent: -45 }), look([], { cut: true }), look(run('worldsim', 'x', ['gpu']), { sent: -45 }), L.cardNow(null, NaN, NOW, true, 0), L.cardNow(null, NaN, NOW, false, 0), L.cardNow({}, NOW, NOW, false, 0)]) {
+    assert.equal(v.tone, 'off');
+    assert.match(v.word, /^(Not known|No reading)$/);
+    assert.doesNotMatch(v.text, /not known now/i);
+  }
 });
