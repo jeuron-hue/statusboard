@@ -43,6 +43,12 @@
 // shows its steps, and the step it names counts as in work, never as done, since jobs write "4 of 4"
 // while the fourth still runs. One with no count shows the booked time it has used, which says nothing
 // of the work. Neither is ever full while the job is open. With no fresh sign the bar stops. See barOf.
+// Model rules (01/01/27, format settled with Local LLM 25/12/26 and 01/01/27): the local model's own
+// sessions, on the LLM tab and never on the Rig tab: they are no bookings and no Claude sessions. Every
+// open one signs, idle ones too, so the 12 minute rule holds for all of them. Running has only what says
+// it is running. An ended one says how in its own word, and only an error is called trouble, since a
+// time limit or a full context may be the normal end of a chat. A list that never came, one that no
+// longer comes and one that came empty are three things, and only the last means no session. See llmView.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -495,6 +501,56 @@
   }
   const diskText = (gb) => (diskMark(gb) === 'none' ? 'not read' : `${Number(gb).toFixed(1)} GB`);
   const DISK_WORD = { ok: '', warn: 'Low, 100 GB mark', stop: 'Very low, 40 GB mark', none: '' };
+
+  // ---------- The local model's sessions ----------
+  const MODEL_KIND = { chat: 'Chat', task: 'Task', order: 'Work order', image: 'Image' };
+  const MODEL_STATUS = { running: 'Running', waiting: 'Waiting', queued: 'Queued', idle: 'Idle' }; // in the order they are listed
+  const MODEL_HOW = { done: 'Done', loop: 'Stuck in a loop', time: 'Time was up', stopped: 'Stopped', 'context full': 'Context full', error: 'Error' };
+  // data is board_llm's answer, at when the page read it, cut whether the last read failed.
+  //   has      the rig has sent the list at least once. Without it nothing can be said of any session.
+  //   quiet    the list has not come for over 12 minutes, though it should every 5. Why is not known:
+  //            the rig may be off, or only this list stuck.
+  //   dead     what the model does now can't be told: never sent, quiet, or the read failed
+  //   running, open (waiting, queued, idle), ended (newest end first), last (the newest ended)
+  //   lost     running ones with no sign of life, which are in running but not counted as running
+  // A session's kind of sign is as in aliveOf; '' once it has ended.
+  function llmView(data, at, now, cut) {
+    const said = t(data && data.now), w = (data && data.writer) || {};
+    const readAt = Number.isFinite(said) ? said : Number.isFinite(at) ? at : now;
+    const sent = t(w.sent_at), has = Number.isFinite(sent);
+    const set = { sent, at: readAt, quiet: isQuiet(sent, readAt) };
+    const whole = (v) => (Number.isFinite(v) && v >= 0 ? v : NaN);
+    const all = (data && Array.isArray(data.sessions) ? data.sessions : []).filter((s) => s && typeof s === 'object' && (s.status === 'ended' || Object.hasOwn(MODEL_STATUS, s.status))).map((s) => {
+      const over = s.status === 'ended', ts = t(s.last_seen), how = over && Object.hasOwn(MODEL_HOW, s.how) ? s.how : '';
+      return {
+        id: str(s.id, 60) || '?', kind: Object.hasOwn(MODEL_KIND, s.kind) ? MODEL_KIND[s.kind] : 'Session', status: s.status, over, how,
+        word: over ? MODEL_HOW[how] || 'Ended' : MODEL_STATUS[s.status], sign: over || !Number.isFinite(ts) ? '' : signKind(ts, set), ts,
+        start: t(s.start), end: over ? t(s.end) : NaN, model: str(s.model, 60), who: str(s.who, 60), device: str(s.device, 40), progress: str(s.progress, 60),
+        calls: whole(s.calls), files: whole(s.files_changed), tokens: whole(s.tokens), speed: whole(s.tokens_per_s),
+      };
+    });
+    const order = Object.keys(MODEL_STATUS);
+    const when = (s) => [s.end, s.start, s.ts].find(Number.isFinite) || 0;
+    const live = all.filter((s) => !s.over).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || Number(a.sign === 'lost') - Number(b.sign === 'lost') || when(b) - when(a) || a.id.localeCompare(b.id));
+    const ended = all.filter((s) => s.over).sort((a, b) => when(b) - when(a) || a.id.localeCompare(b.id));
+    const running = live.filter((s) => s.status === 'running');
+    return {
+      has, sent, readAt, quiet: set.quiet, dead: !has || set.quiet || !!cut, running, open: live.filter((s) => s.status !== 'running'), ended, last: ended[0] || null,
+      lost: running.filter((s) => s.sign === 'lost').length, errors: ended.filter((s) => s.how === 'error').length, unread: whole(w.unread) || 0, more: whole(w.more) || 0,
+    };
+  }
+  // "2 waiting, 1 idle", in the order of the list.
+  function llmOpenText(open) {
+    return Object.keys(MODEL_STATUS).map((k) => [k, open.filter((s) => s.status === k).length]).filter(([, n]) => n).map(([k, n]) => `${n} ${MODEL_STATUS[k].toLowerCase()}`).join(', ');
+  }
+  // The heading of the running section, by the rule of runningText.
+  function llmRunningText(v) {
+    const n = v.running.length - v.lost;
+    const now = !v.quiet ? `${n} running` : n ? `not known, ${n} open when the list last came` : 'not known, the list has stopped coming';
+    return now + (v.lost ? `, ${v.lost} with no sign of life` : '');
+  }
+  // 1234567 as 1,234,567, and '' for a figure that was not given.
+  const figure = (v) => (Number.isFinite(v) ? String(v).replace(/^\d+/, (d) => d.replace(/\B(?=(\d{3})+$)/g, ',')) : '');
 
   // ---------- Project name plates ----------
   const PLATE = new Map(PROJECTS.flatMap(([, ...keys], i) => keys.map((k) => [k, i])));
@@ -985,6 +1041,7 @@
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, pressedAs, progressView, dueText,
     bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, stepsIn, barOf, barWords, jobWaits, agoText, pname, plateOf,
+    llmView, llmOpenText, llmRunningText, figure,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,

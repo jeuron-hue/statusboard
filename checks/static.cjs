@@ -73,7 +73,7 @@ const REQUIRED = [
   'img/dial.svg', 'img/dial-dead.svg', 'img/screw.svg', 'img/switch.svg',
   ...[16, 24, 32, 48, 64, 96, 128, 192, 256, 512].map((s) => `icons/icon-panel-${s}.png`), 'icons/icon-panel-maskable-512.png', 'icons/apple-touch-icon-panel.png',
   'supabase/migrations/0001_board.sql',
-  'checks/static.cjs', 'checks/logic.test.cjs', 'checks/ui.test.cjs', 'checks/rig_push_test.py', 'tools/icons.py', 'tools/rig_push.py', 'tools/rig_news.py', 'tools/rig_alive.py', 'tools/rig_line.py',
+  'checks/static.cjs', 'checks/logic.test.cjs', 'checks/ui.test.cjs', 'checks/rig_push_test.py', 'tools/icons.py', 'tools/rig_push.py', 'tools/rig_news.py', 'tools/rig_alive.py', 'tools/rig_line.py', 'tools/rig_llm.py',
   'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'package.json', 'package-lock.json', '.gitattributes', '.gitignore',
 ];
 const ALLOWED_EXTRA = [/^supabase\/migrations\/\d{4}_[a-z0-9_]+\.sql$/, /^\.github\/.+/];

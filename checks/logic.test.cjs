@@ -922,3 +922,32 @@ test('Apps sections: a name that can\'t be used is refused in plain words', () =
   assert.equal(L.nameTrouble(twelve, -1, 'One more'), '12 sections is the most the board keeps.');
   assert.equal(L.nameTrouble(twelve, 3, 'Another name'), '');
 });
+
+test("the model's sessions: order, what counts as running, and the 12 minutes for idle ones too", () => {
+  const at = (min) => new Date(NOW + min * L.MIN).toISOString();
+  const s = (id, status, seen, over) => ({ id, kind: 'task', status, who: 'Gary', start: at(-60), last_seen: at(seen), ...over });
+  const view = (sessions, sent = -1, cut) => L.llmView({ now: at(0), writer: { sent_at: sent === null ? null : at(sent), unread: 0, more: 0 }, sessions }, NOW, NOW, cut);
+  const ids = (l) => l.map((x) => x.id).join(' ');
+  const v = view([s('i', 'idle', -14), s('q', 'queued', -1), s('w', 'waiting', -2), s('dead', 'running', -13.5), s('r1', 'running', -2), s('r2', 'running', -12, { start: at(-5) }),
+    s('e1', 'ended', -50, { end: at(-50), how: 'loop' }), s('e2', 'ended', -20, { end: at(-20), how: 'error' }), s('e3', 'ended', -9, { how: 'made up' }), { id: 'x', status: 'paused' }, null, 'x']);
+  assert.equal(ids(v.running), 'r2 r1 dead');
+  assert.equal(ids(v.open), 'w q i');
+  assert.equal(ids(v.ended), 'e2 e1 e3'); // the one with no end goes by its start
+  assert.deepEqual([...v.running, ...v.open].map((x) => x.sign), ['fresh', 'fresh', 'lost', 'fresh', 'fresh', 'lost']);
+  assert.ok(v.ended.every((x) => x.sign === ''));
+  assert.deepEqual([v.lost, v.errors, v.dead, v.quiet, v.last.word], [1, 1, false, false, 'Error']);
+  assert.deepEqual(v.ended.map((x) => x.word), ['Error', 'Stuck in a loop', 'Ended']);
+  assert.equal(L.llmRunningText(v), '2 running, 1 with no sign of life');
+  assert.equal(L.llmOpenText(v.open), '1 waiting, 1 queued, 1 idle');
+  // a list that stopped makes nobody dead for it, but one that was dead before stays so
+  const q = view([s('a', 'running', -32), s('b', 'running', -50)], -30);
+  assert.deepEqual([q.quiet, q.dead, q.lost, q.running.map((x) => x.sign).join()], [true, true, 1, 'quiet,lost']);
+  assert.equal(L.llmRunningText(q), 'not known, 1 open when the list last came, 1 with no sign of life');
+  assert.deepEqual([view([], null).has, view([], null).dead, view([]).has, view([]).dead, view([], -1, true).dead], [false, true, true, false, true]);
+  for (const odd of [null, undefined, {}, { sessions: 'x', writer: 3 }]) assert.deepEqual([L.llmView(odd, NaN, NOW).has, L.llmView(odd, NaN, NOW).running.length], [false, 0]);
+});
+
+test('figures read with commas, and one that was not given stays empty', () => {
+  assert.deepEqual([0, 7, 999, 1000, 1234567, 31.5, 1234.5].map(L.figure), ['0', '7', '999', '1,000', '1,234,567', '31.5', '1,234.5']);
+  for (const v of [NaN, undefined, null, '12']) assert.equal(L.figure(v), '');
+});

@@ -1,7 +1,8 @@
 """Tests for tools/rig_push.py (which lines it picks, how it reads the file, the free space it
 adds), tools/rig_news.py (when it sends news.json), tools/rig_alive.py (which job signals, Claude
 sessions and workers it sends and when) and tools/rig_line.py (the line it writes, keeps alive and
-clears). No network: the send is replaced with a fake."""
+clears) and tools/rig_llm.py (which of the local model's sessions it sends, and that it can hold up
+nothing else). No network: the send is replaced with a fake."""
 import datetime as dt
 import importlib.util
 import io
@@ -12,6 +13,8 @@ import runpy
 import shutil
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import unittest.mock
 
@@ -29,6 +32,10 @@ spec3.loader.exec_module(ra)
 spec4 = importlib.util.spec_from_file_location('rig_line', os.path.join(HERE, '..', 'tools', 'rig_line.py'))
 rl = importlib.util.module_from_spec(spec4)
 spec4.loader.exec_module(rl)
+sys.modules['rig_alive'] = ra  # rig_llm.py takes a few helpers from the file beside it
+spec5 = importlib.util.spec_from_file_location('rig_llm', os.path.join(HERE, '..', 'tools', 'rig_llm.py'))
+rm = importlib.util.module_from_spec(spec5)
+spec5.loader.exec_module(rm)
 
 NOW = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.timezone.utc)
 
@@ -601,19 +608,21 @@ class Line(unittest.TestCase):
 
 
 class EndOfPush(unittest.TestCase):
-    """Runs rig_push.py as the rig does, with stand-in rig_alive.py and rig_news.py beside it."""
+    """Runs rig_push.py as the rig does, with stand-in rig_alive.py, rig_news.py and rig_llm.py beside it."""
+    MODULES = ('rig_alive', 'rig_news', 'rig_llm')
 
-    def push(self, alive_src):
+    def push(self, **sources):
+        """The exit code, and which of the three ran, in order."""
         with tempfile.TemporaryDirectory() as d:
             shutil.copy(os.path.join(HERE, '..', 'tools', 'rig_push.py'), d)
-            if alive_src is not None:
-                with open(os.path.join(d, 'rig_alive.py'), 'w', encoding='utf-8') as f:
-                    f.write(alive_src)
-            with open(os.path.join(d, 'rig_news.py'), 'w', encoding='utf-8') as f:
-                f.write('def run_safely():\n    open(' + repr(os.path.join(d, 'news-ran')) + ', "w").close()\n')
-            argv, path = sys.argv, list(sys.path)
-            for m in ('rig_alive', 'rig_news'):
-                sys.modules.pop(m, None)
+            ran = os.path.join(d, 'ran')
+            for m in self.MODULES:
+                src = sources.get(m, 'def run_safely():\n    return 0\n')
+                if src is not None:
+                    src = src.replace('def run_safely():\n', f'def run_safely():\n    with open({ran!r}, "a") as f:\n        f.write("{m} ")\n')
+                    with open(os.path.join(d, m + '.py'), 'w', encoding='utf-8') as f:
+                        f.write(src)
+            argv, path, had = sys.argv, list(sys.path), {m: sys.modules.pop(m, None) for m in self.MODULES}
             sys.argv = ['rig_push.py', '--home', d, '--claims', os.path.join(d, 'none.jsonl')]
             sys.path.insert(0, d)
             try:
@@ -621,13 +630,226 @@ class EndOfPush(unittest.TestCase):
                     runpy.run_path(os.path.join(d, 'rig_push.py'), run_name='__main__')
             finally:
                 sys.argv, sys.path[:] = argv, path
-                for m in ('rig_alive', 'rig_news'):
+                for m in self.MODULES:
                     sys.modules.pop(m, None)
-            return e.exception.code, os.path.exists(os.path.join(d, 'news-ran'))
+                    if had[m]:
+                        sys.modules[m] = had[m]
+            try:
+                with open(ran, encoding='utf-8') as f:
+                    return e.exception.code, f.read().split()
+            except OSError:
+                return e.exception.code, []
 
-    def test_alive_missing_or_broken_changes_nothing_else(self):
-        for src in (None, 'def run_safely():\n    raise RuntimeError("x")\n', 'this is not python', 'def run_safely():\n    return 0\n'):
-            self.assertEqual(self.push(src), (2, True), src)  # 2 = no token here, the push's own answer
+    def test_one_missing_or_broken_changes_nothing_else(self):
+        self.assertEqual(self.push(), (2, list(self.MODULES)))  # 2 = no token here, the push's own answer
+        for m in self.MODULES:
+            others = [x for x in self.MODULES if x != m]
+            for src in (None, 'this is not python', 'import no_such_module\n'):
+                self.assertEqual(self.push(**{m: src}), (2, others), (m, src))
+            self.assertEqual(self.push(**{m: 'def run_safely():\n    raise RuntimeError("x")\n'}), (2, list(self.MODULES)), m)
+
+
+class Model(unittest.TestCase):
+    """tools/rig_llm.py: the local model's sessions."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home, self.dir = tmp.name, os.path.join(tmp.name, 'llm-sessions')
+        os.mkdir(self.dir)
+        with open(os.path.join(self.home, 'rig-token.txt'), 'w', encoding='utf-8') as f:
+            f.write('t' * 43 + '\n')
+        self.sent, self.fail, self.naps = [], False, 0
+        self.now = dt.datetime.now(dt.timezone.utc)
+
+        def fake(token, items, unread, more, timeout=10):
+            if self.fail:
+                raise rm.urllib.error.URLError('offline')
+            self.sent.append((items, unread, more))
+            return {'sessions': len(items)}
+
+        def nap(s):
+            self.naps += 1
+        for where, name, new in ((rm, 'send', fake), (rm.time, 'sleep', nap)):
+            self.addCleanup(setattr, where, name, getattr(where, name))
+            setattr(where, name, new)
+
+    def at(self, minutes):
+        return (self.now + dt.timedelta(minutes=minutes)).isoformat()
+
+    def session(self, **over):
+        return dict({'id': 'chat-1', 'kind': 'chat', 'status': 'running', 'who': 'Gary', 'start': self.at(-60), 'last_seen': self.at(-1)}, **over)
+
+    def write(self, name, d):
+        with open(os.path.join(self.dir, name + '.json'), 'w', encoding='utf-8') as f:
+            f.write(d if isinstance(d, str) else json.dumps(d))
+
+    def run_once(self, *extra):
+        return rm.run(['--home', self.home, '--folder', self.dir, *extra])
+
+    def log_lines(self):
+        try:
+            with open(os.path.join(self.home, 'rig-push.log'), encoding='utf-8') as f:
+                return f.read().splitlines()
+        except OSError:
+            return []
+
+    def age_state(self, minutes):
+        p = os.path.join(self.home, rm.STATE_FILE)
+        ra.save_state(p, dict(ra.load_state(p), sent_at=self.at(-minutes)))
+
+    def test_no_folder_sends_and_logs_nothing(self):
+        os.rmdir(self.dir)
+        self.assertEqual(self.run_once(), 1)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.run_once('--dry-run'), 1)
+        self.assertIn('not there yet', out.getvalue())
+        self.assertEqual((self.sent, self.log_lines()), ([], []))
+
+    def test_an_empty_folder_is_sent_every_5_minutes(self):
+        self.run_once()
+        self.run_once()
+        self.assertEqual(self.sent, [([], 0, 0)])
+        self.age_state(5)
+        self.run_once()
+        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(len(self.log_lines()), 1)  # a routine send is not news
+
+    def test_sends_on_change_and_a_removed_file_clears(self):
+        a = self.session()
+        self.write('a', a)
+        self.run_once()
+        self.run_once()
+        self.write('a', dict(a, last_seen=self.at(0)))
+        self.run_once()
+        os.remove(os.path.join(self.dir, 'a.json'))
+        self.run_once()
+        self.assertEqual([len(x[0]) for x in self.sent], [1, 1, 0])
+        self.assertEqual(self.sent[0][0], [a])
+
+    def test_every_agreed_field_and_word_goes_along(self):
+        full = self.session(kind='task', status='ended', how='context full', end=self.at(-2), model='qwen4', device='Phone',
+                            progress='3 of 9 steps', calls=12, files_changed=0, tokens=123456, tokens_per_s=31.5)
+        self.assertEqual(rm.clean(dict(full, prompt='secret', title='secret', file='secret'), self.now), full)
+        for k, words in (('kind', rm.KINDS), ('how', rm.HOW), ('device', ('Rig', 'Phone', 'Laptop', 'Automatic'))):
+            for w in words:
+                self.assertEqual(rm.clean(dict(full, **{k: w}), self.now)[k], w)
+        for w in ('queued', 'running', 'waiting', 'idle'):
+            s = rm.clean(dict(full, status=w), self.now)
+            self.assertEqual((s['status'], 'end' in s, 'how' in s), (w, False, False))
+        queued = self.session(status='queued', start=None)
+        self.assertNotIn('start', rm.clean(queued, self.now))
+
+    def test_a_file_that_lacks_a_must_is_not_sent(self):
+        for bad in ({'id': ''}, {'id': 'Letter to the bank'}, {'id': '../x'}, {'id': 'a' * 61}, {'id': 7}, {'kind': 'job'}, {'kind': ['chat']}, {'status': 'done'},
+                    {'who': None}, {'who': 'Someone'}, {'start': None}, {'start': '2027-01-01T10:00:00'}, {'start': self.at(60)}, {'last_seen': 'x'}, {'last_seen': self.at(60)}):
+            self.assertIsNone(rm.clean(self.session(**bad), self.now), bad)
+        for bad in ([], 'x', None, 3):
+            self.assertIsNone(rm.clean(bad, self.now))
+
+    def test_a_bad_value_elsewhere_drops_that_field_only(self):
+        ok = self.session(status='ended')
+        for bad in ({'how': 'finished'}, {'how': ['done']}, {'end': self.at(60)}, {'end': self.at(-90)}, {'device': 'Tablet'}, {'device': 5}, {'model': ''}, {'model': 'D:\\x\\y.gguf'},
+                    {'calls': -1}, {'calls': True}, {'tokens': 1.5}, {'tokens': '12'}, {'files_changed': 10 ** 16}, {'tokens_per_s': float('nan')}, {'tokens_per_s': -1}, {'tokens_per_s': True}):
+            self.assertEqual(rm.clean(dict(ok, **bad), self.now), ok, bad)
+
+    def test_progress_never_names_a_file_or_a_folder(self):
+        for p in ('reading report.docx', 'E:\\notes\\x', 'notes/bank 2 of 3', '/home', '3 of 9 in x.py', 'a ' * 40 + 'will.pdf'):
+            self.assertNotIn('progress', rm.clean(self.session(progress=p), self.now), p)
+        for p in ('3 of 9 steps', '3/9 steps', '12.5 of 40 min', 'step 4. Checking'):
+            self.assertEqual(rm.clean(self.session(progress=p), self.now)['progress'], p)
+        self.assertEqual(len(rm.clean(self.session(progress='y' * 90), self.now)['progress']), 60)
+
+    def test_erics_sessions_are_left_out_and_not_counted(self):
+        self.write('a', self.session())
+        self.write('b', self.session(id='b', who='Eric'))
+        self.write('c', self.session(id='c', device="Eric's phone"))
+        self.write('d', {'who': 'eric'})
+        self.run_once()
+        self.assertEqual([([s['id'] for s in i], u, m) for i, u, m in self.sent], [(['chat-1'], 0, 0)])
+        self.assertEqual(self.naps, 0)
+
+    def test_limits_json_is_no_session_and_no_unread_file(self):
+        self.write('limits', {'always on': []})
+        self.run_once()
+        self.assertEqual(self.sent, [([], 0, 0)])
+
+    def test_unreadable_files_are_counted_keep_their_last_state_and_cost_one_wait(self):
+        a = self.session(last_seen=self.at(-6))
+        self.write('a', a)
+        self.run_once()
+        self.write('a', '{"id": "ch')
+        for i, text in enumerate(('[' * 8000, 'x' * 9000, '9' * 5000, '"\\ud800"', '{"id": NaN}')):
+            self.write(f'z{i}', text)
+        self.run_once()
+        self.assertEqual(self.sent[-1], ([a], 6, 0))
+        self.assertEqual(self.naps, 1)
+        self.write('a', a)  # only the count changes: the page has to hear of it
+        self.run_once()
+        self.assertEqual(self.sent[-1], ([a], 5, 0))
+
+    def test_links_and_other_files_are_not_read(self):
+        outside = os.path.join(self.home, 'outside.json')
+        with open(outside, 'w', encoding='utf-8') as f:
+            json.dump(self.session(), f)
+        os.symlink(outside, os.path.join(self.dir, 'link.json'))
+        os.mkdir(os.path.join(self.dir, 'folder.json'))
+        with open(os.path.join(self.dir, 'a.json.tmp'), 'w', encoding='utf-8') as f:
+            f.write('{')
+        self.run_once()
+        self.assertEqual(self.sent, [([], 0, 0)])
+
+    def test_open_ones_first_and_the_rest_is_counted(self):
+        with unittest.mock.patch.multiple(rm, MAX_ROWS=3, MAX_FILES=6):
+            self.write('old-idle', self.session(id='idle', status='idle', last_seen=self.at(-500), start=self.at(-600)))
+            for i in range(5):
+                self.write(f'e{i}', self.session(id=f'e{i}', status='ended', end=self.at(-10 - i)))
+            self.run_once()
+            items, unread, more = self.sent[-1]
+            self.assertEqual(([s['id'] for s in items], unread, more), (['idle', 'e0', 'e1'], 0, 3))
+            self.write('e5', self.session(id='e5', status='ended', end=self.at(-3)))
+            self.run_once()
+            self.assertEqual(self.sent[-1][2], 4)
+
+    def test_a_failed_send_is_tried_again_and_logged_once(self):
+        self.write('a', self.session())
+        self.fail = True
+        self.assertEqual((self.run_once(), self.run_once()), (5, 5))
+        self.assertEqual(len(self.log_lines()), 1)
+        self.fail = False
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual((len(self.sent), len(self.log_lines())), (1, 2))
+
+    def test_run_safely_never_raises_and_never_waits_past_its_limit(self):
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+        with unittest.mock.patch.object(ra, 'home_dir', lambda: self.home):
+            with unittest.mock.patch.object(rm, 'run', lambda argv=None: 1 / 0):
+                self.assertEqual(rm.run_safely(), 9)
+            with unittest.mock.patch.object(rm, 'run', lambda argv=None: stop.wait(30)):
+                began = time.monotonic()
+                self.assertEqual(rm.run_safely(limit=0.05), 8)
+                self.assertLess(time.monotonic() - began, 5)
+        self.assertIn('unexpected error', self.log_lines()[0])
+
+    def test_what_goes_to_the_database(self):
+        seen = {}
+
+        class Answer(io.BytesIO):
+            pass
+
+        def opened(req, timeout):
+            seen.update(url=req.full_url, body=json.loads(req.data))
+            return Answer(b'{"sessions": 1}')
+        real = type(self)._real_send
+        with unittest.mock.patch.object(rm.urllib.request, 'urlopen', opened):
+            self.assertEqual(real('k', [{'id': 'x'}], 2, 3), {'sessions': 1})
+        self.assertTrue(seen['url'].endswith('/rest/v1/rpc/board_llm_push_token'))
+        self.assertEqual(seen['body'], {'p_token': 'k', 'p_sessions': [{'id': 'x'}], 'p_unread': 2, 'p_more': 3})
+
+
+Model._real_send = staticmethod(rm.send)
 
 
 NEWS = {'run_date': '2026-12-20', 'run_date_display': '20/12/26', 'start_sgt': '0707', 'end_sgt': '0721',
