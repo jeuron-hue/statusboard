@@ -1,5 +1,5 @@
 // Page test: loads index.html in jsdom with a fake Supabase client, signs in, and checks
-// what each tab shows. No network: the fake answers the six board_* reads and the three writes,
+// what each tab shows. No network: the fake answers the seven board_* reads and the three writes,
 // board_apps_arrange, board_drop, board_done and board_drop_back. Dragging itself needs a real browser: here the arrow keys do the moving.
 'use strict';
 const test = require('node:test');
@@ -74,6 +74,7 @@ function fakeSupabase(opts) {
       if (name === 'board_rig') return { data: opts.data.rig, error: null };
       if (name === 'board_news') return { data: opts.data.news || { latest: null }, error: null };
       if (name === 'board_relay') return opts.relayError ? { data: null, error: opts.relayError } : { data: opts.data.relay || { members: [], pairs: [], flow: [] }, error: null };
+      if (name === 'board_llm') return opts.llmError ? { data: null, error: opts.llmError } : { data: opts.data.llm || { sessions: [], writer: { sent_at: null, unread: 0, more: 0 } }, error: null };
       if (name === 'board_apps') return opts.appsError ? { data: null, error: opts.appsError } : { data: opts.data.apps || { apps: [], live: {} }, error: null };
       if (name === 'board_apps_arrange') {
         if (opts.save) { const answer = await opts.save(args); if (answer) return answer; }
@@ -966,7 +967,7 @@ test('Rig tab: a running job has a bar, of its own steps or of its booked time, 
     // the step it names is in work, those before it are done
     assert.deepEqual(parts('steps'), ['done', 'done', 'doing', ...Array(6).fill('left')]);
     assert.equal(words('steps'), "3 of 9 checks The job's own count");
-    assert.deepEqual(parts('last'), ['done', 'done', 'done', 'doing']); // sec1g-suites said this 41 min before it ended
+    assert.deepEqual(parts('last'), ['done', 'done', 'done', 'doing']); // sec1g-suites read so for 41 min, until its end line came: a power cut had stopped it
     assert.equal(words('last'), "merges 4 of 4 The job's own count, and it has not ended");
     // too many for a block each: three lengths
     assert.deepEqual([...row('many').querySelectorAll('.lane i')].map((i) => [i.className, i.style.flexGrow]), [['done', '13'], ['doing', '1'], ['left', '38']]);
@@ -995,7 +996,7 @@ test('Rig tab: a running job has a bar, of its own steps or of its booked time, 
     data.rig.now = m(3);
     await again();
     assert.equal(words('plain'), '15 min of the 18 min booked Time, not work done');
-    assert.equal(calls.rpc.length - asked, 5);
+    assert.equal(calls.rpc.length - asked, 6);
     Object.defineProperty(data, 'rig', { get: () => { throw new Error('offline'); } });
     w.eval(`Date.now = () => ${at + 9 * 60e3}`);
     await again();
@@ -1646,4 +1647,135 @@ test('a reload stays on the tab in use; it is kept for this window only', async 
 test('no em dashes anywhere on the page once drawn', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
   d.getElementById('r-done-sum').click();
   assert.doesNotMatch(d.body.textContent, /\u2014/);
+}));
+
+// ---------- LLM tab (01/01/27): the local model's own sessions ----------
+function sampleModel(now) {
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  const s = (id, kind, status, over) => ({ id, kind, status, who: 'Gary', device: 'Rig', model: 'sample-30b', start: m(-130), last_seen: m(-2), ...over });
+  return { now: m(0), writer: { sent_at: m(-1), unread: 0, more: 0 }, sessions: [
+    s('chat-7', 'chat', 'idle', { device: 'Phone', start: m(-45) }),
+    s('task-3', 'task', 'running', { progress: '3 of 9 steps', calls: 1204, files_changed: 2, tokens: 1234567, tokens_per_s: 31.5 }),
+    s('order-2', 'order', 'waiting', {}), s('order-3', 'order', 'queued', { start: undefined, who: 'Automatic', device: 'Automatic' }),
+    s('task-1', 'task', 'ended', { how: 'done', end: m(-60), last_seen: m(-60) }), s('task-2', 'task', 'ended', { how: 'error', end: m(-90), last_seen: m(-90) }), s('img-1', 'image', 'ended', { device: undefined, model: '<b>x</b>' }),
+  ] };
+}
+const modelRows = (d, id) => [...d.querySelectorAll(`#${id} ${DATA}`)].map(text);
+const modelHead = (d, id) => text(d.querySelector(`#${id} .sec`));
+
+test('LLM tab: running first, then waiting and idle, ended ones folded, each with its own counts', () => {
+  const now = Date.now(), data = sampleData(now);
+  const hrs = (min) => L.hrs(now + min * 60e3, now);
+  data.llm = sampleModel(now);
+  return page({ signedIn: true, data }, async ({ d, calls }) => {
+    assert.ok(calls.rpc.includes('board_llm'));
+    assert.equal(text(d.getElementById('count-llm')), '4');
+    d.getElementById('tab-llm').click();
+    assert.equal(d.getElementById('panel-llm').hidden, false);
+    assert.equal(d.getElementById('panel-rig').hidden, true);
+    assert.equal(text(d.getElementById('m-readouts')), `Running now Task task-3, Rig Waiting or idle 3 1 waiting, 1 queued, 1 idle Last ended Done Task, ${hrs(-60)}`);
+    assert.ok(d.querySelector('#m-readouts .r-ok') && !d.querySelector('#m-readouts .r-off'));
+    assert.equal(d.getElementById('m-note').childElementCount, 0);
+    assert.equal(modelHead(d, 'm-running'), 'Running 1 running');
+    assert.equal(d.getElementById('m-running').className, '');
+    const [run] = modelRows(d, 'm-running');
+    assert.match(run, /^Task task-3 sample-30b Rig Gary .* 2 h 10 min ago Running 2 min ago .* hrs 3 of 9 steps 1,204 2 1,234,567 31\.5$/);
+    assert.equal(modelHead(d, 'm-open'), 'Waiting or idle 1 waiting, 1 queued, 1 idle');
+    const open = modelRows(d, 'm-open');
+    assert.match(open[0], /^Work order order-2 .* Waiting 2 min ago/);
+    assert.match(open[1], /^Work order order-3 sample-30b Automatic Not yet Queued /); // who and device are one word, said once
+    assert.match(open[2], /^Chat chat-7 sample-30b Phone Gary .* Idle Open, not in use /);
+    // ended: folded until he opens it, and it stays open over a refresh
+    const fold = () => d.getElementById('m-ended-sum');
+    assert.equal(text(fold()), 'Ended 3, 1 with an error Show');
+    assert.equal(d.getElementById('m-ended').hidden, true);
+    fold().click();
+    d.querySelector('#m-fresh button').click();
+    await settle();
+    assert.equal(d.getElementById('m-ended').hidden, false);
+    assert.equal(fold().getAttribute('aria-expanded'), 'true');
+    const ended = modelRows(d, 'm-ended');
+    assert.match(ended[0], /^Task task-1 .* after 1 h 10 min Done$/);
+    assert.match(ended[1], /^Task task-2 .* after 40 min Error$/);
+    assert.match(ended[2], /^Image img-1 <b>x<\/b> Gary .* Not given Ended How was not given$/); // text, never markup
+    assert.deepEqual([...d.querySelectorAll('#m-ended .st')].map((x) => x.className), ['st s-done', 'st s-failed', 'st s-done']);
+    assert.equal(d.querySelectorAll('#panel-llm a').length, 0);
+    // it is a list of its own: nothing of it on the Rig tab
+    assert.doesNotMatch(text(d.getElementById('panel-rig')), /task-3|chat-7/);
+  });
+});
+
+test('LLM tab: before the first list it says so, and looks switched off', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
+  assert.equal(d.getElementById('count-llm').hidden, true);
+  assert.equal(text(d.getElementById('m-readouts')), 'Running now No reading No list yet Waiting or idle No reading No list yet Last ended No reading No list yet');
+  assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
+  assert.match(text(d.getElementById('m-note')), /^Nothing here yet The rig has not sent this list yet, so the board can't tell whether the model is in use\. .*the new sender, and UI-6/);
+  assert.equal(text(d.querySelector('#m-table tbody')), 'Running not known No list from the rig yet.');
+  assert.equal(d.getElementById('m-running').className, 'off');
+  assert.equal(d.querySelectorAll('#m-table tbody').length, 1);
+  assert.doesNotMatch(text(d.getElementById('panel-llm')), /[Nn]othing is running|No session|None/); // no claim that the model is free
+}));
+
+test('LLM tab: an empty list is a reading: no session', () => {
+  const now = Date.now(), data = sampleData(now);
+  data.llm = { ...sampleModel(now), sessions: [] };
+  return page({ signedIn: true, data }, async ({ d }) => {
+    assert.equal(text(d.getElementById('m-readouts')), 'Running now None No session running Waiting or idle 0 No other open Last ended None None on the list');
+    assert.equal(d.querySelectorAll('#m-readouts .r-off, #m-note .note').length, 0);
+    assert.equal(text(d.querySelector('#m-table table')).replace(/^.*Token\/s /, ''), 'Running 0 running Nothing is running now. Waiting or idle none No other session is open.');
+    assert.equal(d.getElementById('count-llm').hidden, true);
+  });
+});
+
+test('LLM tab: no sign of life, a list that stopped, files not read and a failed read', () => {
+  const now = Date.now(), data = sampleData(now);
+  const m = (min) => new Date(now + min * 60e3).toISOString();
+  data.llm = sampleModel(now);
+  data.llm.sessions[1].last_seen = m(-20);
+  data.llm.writer = { sent_at: m(-1), unread: 2, more: 5 };
+  const opts = { signedIn: true, data };
+  return page(opts, async ({ d, calls }) => {
+    const again = async () => { d.querySelector('#m-fresh button').click(); await settle(); };
+    // one dead session: in running, red, and not counted as running
+    assert.equal(modelHead(d, 'm-running'), 'Running 0 running, 1 with no sign of life');
+    assert.match(text(d.getElementById('m-readouts')), /^Running now Not known 1 with no sign of life /);
+    assert.ok(d.querySelector('#m-readouts .r-stop'));
+    assert.match(modelRows(d, 'm-running')[0], / Running No sign of life Last seen /);
+    assert.match(text(d.getElementById('m-note')), /^Not read 2 session files could not be read at the last send\. A session may be missing here or show an old state\.$/);
+    assert.match(text(d.getElementById('m-ended')), /5 more not shown, since the list is full\.$/);
+
+    // the list stopped while the session still signed: nobody can tell, and nothing glows
+    data.llm = sampleModel(now);
+    data.llm.writer.sent_at = m(-15);
+    data.llm.sessions.forEach((s) => { if (s.status !== 'ended') s.last_seen = m(-17); });
+    await again();
+    assert.equal(modelHead(d, 'm-running'), 'Running not known, 1 open when the list last came');
+    assert.equal(d.getElementById('m-running').className, 'off');
+    assert.match(modelRows(d, 'm-running')[0], / Not known now Last seen /);
+    assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
+    assert.match(text(d.getElementById('m-readouts')), /^Running now Not known List last came /);
+    assert.match(text(d.getElementById('m-note')), /^List stopped This list last came .* only this list has stopped, so the board can't tell/);
+    data.llm.sessions = [];
+    await again();
+    assert.equal(text(d.getElementById('m-running')), 'Running not known, the list has stopped coming Nothing was running when the list last came.');
+
+    // a read that fails, refusal included, shows here only and signs nobody out
+    data.llm = sampleModel(now);
+    await again();
+    opts.llmError = { code: '42501', message: 'not allowed' };
+    await again();
+    assert.match(text(d.getElementById('m-err')), /^Could not read the model's sessions\. Showing what was read at \d{4} hrs\.$/);
+    assert.equal(d.getElementById('m-running').className, 'off');
+    assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
+    assert.equal(calls.signOut, 0);
+    assert.equal(d.getElementById('r-err').hidden, true);
+  });
+});
+
+test('LLM tab: a database without the list yet fails on this tab only', () => page({ signedIn: true, data: sampleData(Date.now()), llmError: { code: 'PGRST202', message: 'no function' } }, async ({ d, calls }) => {
+  assert.equal(text(d.getElementById('m-err')), "Could not read the model's sessions.");
+  assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
+  assert.equal(d.getElementById('m-table').childElementCount, 0);
+  assert.equal(calls.signOut, 0);
+  assert.ok(d.querySelectorAll('#r-baton tr').length > 1);
 }));

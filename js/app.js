@@ -1,4 +1,4 @@
-// statusboard app: sign-in, reading the board, drawing the five tabs.
+// statusboard app: sign-in, reading the board, drawing the six tabs.
 // Reads only through the board_* functions in Supabase (schema board, travelboard project). It
 // writes two things: the order Gary gives the tiles of the Apps tab, through board_apps_arrange, and
 // the notices he drops or marks done on the Progress tab, through board_drop, board_done and
@@ -7,7 +7,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.20.0';
+  const APP_VERSION = '0.21.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -51,6 +51,7 @@
   let appsData = null, appsAt = NaN;
   let progressRows = null, progressAt = NaN;
   let rigData = null, rigAt = NaN;
+  let modelData = null, modelAt = NaN;
   let newsData = null, newsAt = NaN;
   let relayData = null, relayAt = NaN;
   let timer = null, busy = false;
@@ -633,7 +634,7 @@
     const line = (words) => add(td, el('small', null, words));
     if (a.kind === 'unknown') { chip('unknown', 'Unknown'); line('Sends no signal'); return td; }
     if (a.kind === 'fresh') { chip('fresh', L.agoText(clock - a.ts)); line(`${L.hstr(a.ts)} hrs${a.queued ? ', in the queue' : ''}`); }
-    else { chip(a.kind, a.kind === 'lost' ? 'No sign of life' : 'Rig not sending'); line(`Last seen ${L.dt(a.ts)}`); }
+    else { chip(a.kind, a.kind === 'lost' ? 'No sign of life' : a.silent || 'Rig not sending'); line(`Last seen ${L.dt(a.ts)}`); }
     if (a.progress) line(a.progress);
     return td;
   }
@@ -652,6 +653,31 @@
     const [say, note] = L.barWords(b, progress, who, now);
     return add(el('span', 'prog' + (Number.isFinite(b.at) ? ' p-off' : '')), lane, el('b', null, say), el('small', null, note));
   }
+  // The parts of a table in sections, for the Rig and LLM tabs. cols is how many columns it has.
+  function tableParts(cols) {
+    const wide = (tag, cls, ...kids) => { const c = add(el(tag, cls), ...kids); c.colSpan = cols; return c; };
+    const head = (...kids) => { const h = wide('th', null, ...kids); h.scope = 'rowgroup'; return add(el('tr', 'sec'), h); };
+    return {
+      section(id, name, count) {
+        const body = add(el('tbody'), head(el('span', 'sec-n', name), el('span', 'sec-c', count)));
+        body.id = id;
+        return body;
+      },
+      says: (body, words, cls) => add(body, add(el('tr', 'says'), wide('td', cls, document.createTextNode(words)))),
+      // A section that folds under its own heading. more stands after the count, is says whether it is
+      // open and keep gets each change, so it stays as he left it over a redraw.
+      fold(id, name, count, more, is, keep) {
+        const b = el('button', 'fold'), body = el('tbody');
+        b.type = 'button'; b.id = id + '-sum'; body.id = id;
+        b.setAttribute('aria-controls', id);
+        add(b, el('span', 'sec-n', name), el('span', 'sec-c', count), more, el('span', 'sec-s'));
+        const set = (open) => { body.hidden = !open; b.setAttribute('aria-expanded', String(open)); b.lastChild.textContent = open ? 'Hide' : 'Show'; };
+        b.addEventListener('click', () => { const open = body.hidden; keep(open); set(open); });
+        set(is);
+        return [add(el('tbody'), head(b)), body];
+      },
+    };
+  }
   // One table for jobs and Claude sessions (Gary, 25/12/26), in three sections since 26/12/26:
   // Baton and Queued always open, Finished folded until he opens it. Rows as L.rigRows gives them.
   // ctx has the live bookings, their overlaps, the time and alive, which gives a booking's aliveOf
@@ -659,15 +685,7 @@
   const COLUMNS = ['Project', 'Job or session', 'Holds', 'Booked at', 'Start', 'Expected end', 'Actual end', 'Status', 'Last seen alive', 'Free in', 'Needs you'];
   let doneOpen = false;
   function rigTable(rows, idle, ctx) {
-    const wide = (tag, cls, ...kids) => { const c = add(el(tag, cls), ...kids); c.colSpan = COLUMNS.length; return c; };
-    const section = (id, name, count) => {
-      const h = wide('th', null, el('span', 'sec-n', name), el('span', 'sec-c', count));
-      h.scope = 'rowgroup';
-      const body = add(el('tbody'), add(el('tr', 'sec'), h));
-      body.id = id;
-      return body;
-    };
-    const says = (body, words, cls) => add(body, add(el('tr', 'says'), wide('td', cls, document.createTextNode(words))));
+    const { section, says, fold } = tableParts(COLUMNS.length);
     const draw = (body, list, c) => list.forEach((r) => add(body, r.b ? jobRow(r.b, c, r.with || []) : sessionRow(r.s, c, r)));
 
     const n = rows.running;
@@ -681,26 +699,10 @@
     const tbl = add(el('table', 'stack'), add(el('thead'), add(el('tr'), ...COLUMNS.map((h) => el('th', null, h)))), baton, queued);
     if (!rows.done.length) return tbl;
 
-    const fold = el('button', 'fold');
-    fold.type = 'button';
-    fold.id = 'r-done-sum';
-    fold.setAttribute('aria-controls', 'r-done');
-    add(fold, el('span', 'sec-n', 'Finished'), el('span', 'sec-c', `${rows.done.length}${rows.failed ? `, ${rows.failed} failed` : ''}${rows.needs ? ', ' : ''}`));
-    if (rows.needs) add(fold, el('span', 'sec-y', `${rows.needs} need${rows.needs === 1 ? 's' : ''} you`));
-    add(fold, el('span', 'sec-s'));
-    const h = wide('th', null, fold);
-    h.scope = 'rowgroup';
-    const done = el('tbody');
-    done.id = 'r-done';
+    const [head, done] = fold('r-done', 'Finished', `${rows.done.length}${rows.failed ? `, ${rows.failed} failed` : ''}${rows.needs ? ', ' : ''}`,
+      rows.needs ? el('span', 'sec-y', `${rows.needs} need${rows.needs === 1 ? 's' : ''} you`) : null, doneOpen, (open) => { doneOpen = open; });
     draw(done, rows.done, { ...ctx, clashes: [], alive: null });
-    const set = () => {
-      done.hidden = !doneOpen;
-      fold.setAttribute('aria-expanded', String(doneOpen));
-      fold.lastChild.textContent = doneOpen ? 'Hide' : 'Show';
-    };
-    fold.addEventListener('click', () => { doneOpen = !doneOpen; set(); });
-    set();
-    return add(tbl, add(el('tbody'), add(el('tr', 'sec'), h)), done);
+    return add(tbl, head, done);
   }
   const projectCell = (p) => cell('Project', el('span', 'ptag ' + L.plateOf(p), L.pname(p)));
   // mine: the sessions that name this running job. They share its row, each fact in its own column
@@ -900,6 +902,89 @@
     } else add(box, el('p', 'empty', 'Loading.'));
   }
 
+  // ---------- LLM tab ----------
+  // The local model's own sessions (Gary, 01/01/27), as Local LLM's page writes them: counts, times and
+  // states, never what a session is about. One table in three sections like the Rig tab's: running on
+  // the green screen, then what is open but not running, then the ended ones, folded.
+  const MODEL_COLUMNS = ['Session', 'Model', 'From', 'Started', 'Ended', 'Status', 'Last seen alive', 'Progress', 'Calls', 'Files changed', 'Tokens', 'Token/s'];
+  let endedOpen = false;
+  function modelRow(s, clock) {
+    const small = (words) => el('small', null, words);
+    const began = timeCell('Started', s.start), ended = timeCell('Ended', s.end);
+    const ran = (to) => L.dur(Math.max(0, to - s.start));
+    if (!Number.isFinite(s.start)) add(began, el('span', 'muted', s.status === 'queued' ? 'Not yet' : 'Not given'));
+    else if (!s.over) add(began, el('small', 'ran', `${ran(clock)} ago`));
+    if (s.over && !Number.isFinite(s.end)) add(ended, el('span', 'muted', 'Not given'));
+    else if (s.over && Number.isFinite(s.start)) add(ended, el('small', 'ran', `after ${ran(s.end)}`));
+    const chip = s.how === 'error' ? 'failed' : s.over || s.status === 'idle' ? 'done' : s.status === 'running' ? 'running' : 'booked';
+    const st = cell('Status', el('span', 'st s-' + chip, s.word), s.status === 'idle' && small('Open, not in use'), s.over && !s.how && small('How was not given'));
+    const words = (td) => { td.className = 'words'; return td; };
+    const word = (label, v) => words(cell(label, v && document.createTextNode(v)));
+    const num = (label, v) => { const td = cell(label, L.figure(v) && document.createTextNode(L.figure(v))); td.className = 'num'; return td; };
+    return add(el('tr'),
+      words(cell('Session', el('span', 'job', s.kind), small(s.id))),
+      word('Model', s.model),
+      words(cell('From', document.createTextNode(s.device || s.who), s.device && s.who && s.who !== s.device && small(s.who))),
+      began, ended, words(st),
+      s.sign ? aliveCell({ kind: s.sign, ts: s.ts, silent: 'Not known now' }, clock) : cell('Last seen'),
+      word('Progress', s.progress),
+      num('Calls', s.calls), num('Files changed', s.files), num('Tokens', s.tokens), num('Token/s', s.speed));
+  }
+  function modelTable(v, clock) {
+    const { section, says, fold } = tableParts(MODEL_COLUMNS.length);
+    const running = section('m-running', 'Running', v.has ? L.llmRunningText(v) : 'not known');
+    if (v.dead) running.className = 'off';
+    if (!v.running.length) says(running, !v.has ? 'No list from the rig yet.' : v.quiet ? 'Nothing was running when the list last came.' : 'Nothing is running now.');
+    v.running.forEach((s) => add(running, modelRow(s, clock)));
+    const tbl = add(el('table', 'stack'), add(el('thead'), add(el('tr'), ...MODEL_COLUMNS.map((h) => el('th', null, h)))), running);
+    if (!v.has) return tbl;
+    const open = section('m-open', 'Waiting or idle', L.llmOpenText(v.open) || 'none');
+    if (!v.open.length) says(open, v.quiet ? 'None was open when the list last came.' : 'No other session is open.');
+    v.open.forEach((s) => add(open, modelRow(s, clock)));
+    add(tbl, open);
+    if (!v.ended.length && !v.more) return tbl;
+    const [head, done] = fold('m-ended', 'Ended', `${v.ended.length}${v.errors ? `, ${v.errors} with an error` : ''}`, null, endedOpen, (o) => { endedOpen = o; });
+    v.ended.forEach((s) => add(done, modelRow(s, clock)));
+    if (v.more) says(done, `${v.more} more not shown, since the list is full.`);
+    return add(tbl, head, done);
+  }
+  function drawModel() {
+    const now = Date.now();
+    const v = L.llmView(modelData, modelAt, now, cut.llm);
+    const clock = v.readAt + (Number.isFinite(modelAt) ? now - modelAt : 0);
+    const on = v.running.filter((s) => s.sign !== 'lost'), off = lamp('', v.dead);
+    const place = (s) => [s.id, s.device].filter(Boolean).join(', ');
+    const first = !v.has ? ['No reading', 'No list yet', off] : v.quiet ? ['Not known', `List last came ${L.hrs(v.sent, now)}`, off]
+      : v.lost ? [on.length ? `${on.length} running` : 'Not known', `${v.lost} with no sign of life`, 'r-stop']
+        : [on.length === 1 ? on[0].kind : on.length ? `${on.length} sessions` : 'None', on.length ? on.map(place) : 'No session running', v.dead ? off : on.length ? 'r-ok' : ''];
+    add(clear($('m-readouts')),
+      readout('Running now', ...first),
+      readout('Waiting or idle', v.has ? String(v.open.length) : 'No reading', v.has ? L.llmOpenText(v.open) || 'No other open' : 'No list yet', off),
+      readout('Last ended', !v.has ? 'No reading' : v.last ? v.last.word : 'None', !v.has ? 'No list yet' : v.last ? `${v.last.kind}${Number.isFinite(v.last.end) ? `, ${L.hrs(v.last.end, now)}` : ''}` : 'None on the list', off));
+    const n = v.running.length + v.open.length;
+    setCount('count-llm', n, `${n} open session${n === 1 ? '' : 's'} of the local model`, false);
+    $('count-llm').hidden = !n;
+
+    const fresh = clear($('m-fresh'));
+    if (v.has) fresh.append(`Rig sent this list ${L.dt(v.sent)}. `);
+    if (Number.isFinite(modelAt)) fresh.append(`Checked ${L.hstr(modelAt)} hrs.`);
+    add(fresh, refreshButton());
+
+    const box = clear($('m-note'));
+    const note = (stamp, words) => add(box, add(el('div', 'note'), el('span', 'stamp', stamp), el('p', null, words)));
+    if (modelData && !v.has) note('Nothing here yet', "The rig has not sent this list yet, so the board can't tell whether the model is in use. It fills once two things are on the rig: the new sender, and UI-6 of Local LLM's page, which writes a file for each session.");
+    else if (v.quiet) note('List stopped', `This list last came ${L.dt(v.sent)}, and it should come every 5 minutes. The PC may be asleep or offline, or only this list has stopped, so the board can't tell what the model is doing now.`);
+    if (v.unread) note('Not read', `${v.unread} session file${v.unread === 1 ? '' : 's'} could not be read at the last send. A session may be missing here or show an old state.`);
+
+    const table = $('m-table');
+    const focused = document.activeElement && document.activeElement.id === 'm-ended-sum';
+    clear(table);
+    if (!modelData) { if (!cut.llm) add(table, el('p', 'empty', 'Loading.')); return; }
+    add(table, modelTable(v, clock));
+    if (v.has) add(table, el('p', 'fresh', "Last seen alive means the session was open then, not that it is getting anywhere. The figures are the session's own count at that time. What a session is about never comes here."));
+    if (focused && $('m-ended-sum')) $('m-ended-sum').focus();
+  }
+
   // ---------- News tab ----------
   // Every string comes from news.json, which the rig feeder builds from news sites: drawn as text
   // only, and a title is a link only when L.safeLink allows it (https, no user name or password).
@@ -1092,9 +1177,9 @@
     busy = true;
     const before = arranged, drops = pressed;
     try {
-      const [p, r, n, y, a] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay'), rpc('board_apps')]);
+      const [p, r, n, y, a, m] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay'), rpc('board_apps'), rpc('board_llm')]);
       if ([p, r, n].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
-      Object.assign(cut, { progress: p.status !== 'fulfilled', rig: r.status !== 'fulfilled', news: n.status !== 'fulfilled', relay: y.status !== 'fulfilled', apps: a.status !== 'fulfilled' });
+      Object.assign(cut, { progress: p.status !== 'fulfilled', rig: r.status !== 'fulfilled', news: n.status !== 'fulfilled', relay: y.status !== 'fulfilled', apps: a.status !== 'fulfilled', llm: m.status !== 'fulfilled' });
       // A read that set out before Drop or Done was kept has the old cards in it, and the answer to the press was newer.
       if (drops !== pressed) cut.progress = false;
       else if (p.status === 'fulfilled') { progressRows = Array.isArray(p.value) ? p.value : []; progressAt = Date.now(); showErr('p-err', ''); }
@@ -1110,12 +1195,15 @@
         appsAt = Date.now(); showErr('a-err', '');
       }
       else showErr('a-err', `Could not read the list of apps.${Number.isFinite(appsAt) ? ` Showing what was read at ${L.hstr(appsAt)} hrs.` : ''}`);
+      if (m.status === 'fulfilled') { modelData = m.value || {}; modelAt = Date.now(); showErr('m-err', ''); }
+      else showErr('m-err', `Could not read the model's sessions.${Number.isFinite(modelAt) ? ` Showing what was read at ${L.hstr(modelAt)} hrs.` : ''}`);
       // The relay's tables belong to another app: a fault there shows on its own tab and never signs anyone out.
       if (y.status === 'fulfilled') { relayData = y.value || {}; relayAt = Date.now(); showErr('y-err', ''); }
       else showErr('y-err', `Could not read the relay.${Number.isFinite(relayAt) ? ` Showing what was read at ${L.hstr(relayAt)} hrs.` : ''}`);
       drawApps();
       drawProgress();
       drawRig();
+      drawModel();
       drawNews();
       drawRelay();
     } finally {
@@ -1131,7 +1219,7 @@
   // ---------- tabs ----------
   // The app opens on Apps, since its icon is the way in to all the others (Gary, 29/12/26). The tab
   // in use is kept for this window only, so a reload stays on it and a fresh start does not.
-  const TABS = ['apps', 'progress', 'rig', 'news', 'relay'];
+  const TABS = ['apps', 'progress', 'rig', 'llm', 'news', 'relay'];
   function pick(name, focus) {
     TABS.forEach((t) => {
       const on = t === name;
@@ -1162,12 +1250,12 @@
     press = null; trouble = null;
     orderSaved = false;
     Object.keys(cut).forEach((t) => { delete cut[t]; });
-    appsData = null; appsAt = NaN; progressRows = null; rigData = null; newsData = null; relayData = null; progressAt = NaN; rigAt = NaN; newsAt = NaN; relayAt = NaN;
+    appsData = null; appsAt = NaN; progressRows = null; rigData = null; modelData = null; newsData = null; relayData = null; progressAt = NaN; rigAt = NaN; modelAt = NaN; newsAt = NaN; relayAt = NaN;
     $('y-find').value = '';
     $('app').hidden = true;
     $('signout').hidden = true;
     $('signin').hidden = false;
-    $('who').textContent = "Gary's apps, projects, the shared rig, the rig news and the relay";
+    $('who').textContent = "Gary's apps, projects, the shared rig, its own model, the rig news and the relay";
     showErr('signin-err', msg || '');
   }
   async function refused() {
@@ -1191,6 +1279,7 @@
     drawApps();
     drawProgress();
     drawRig();
+    drawModel();
     drawNews();
     drawRelay();
     await load();

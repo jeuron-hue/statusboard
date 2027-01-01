@@ -2,6 +2,18 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.21.0, 01/01/27 2122 hrs, LLM tab
+- A new tab, LLM, between Rig and News: the sessions of the rig's own model. It shows what runs, what waits or stands idle, and what has ended and how. Ended ones are folded.
+- Each session has its kind (chat, task, work order or image), model, device, start and end, progress, calls, files changed, tokens and speed. What a session is about never comes here.
+- It stays switched off, and says why, until two things are on the rig: the new sender, and UI-6 of Local LLM's page, which writes the files.
+- An open session, an idle one too, that has given no sign for 12 minutes reads "No sign of life". When the whole list stops coming, the tab goes dark and says "Not known" and calls no session dead for it.
+- Files that could not be read are counted on the tab.
+- The tabs are six now, a little narrower on a computer.
+- Rig: a new sender, tools/rig_llm.py, which rig_push.py calls last, with a time limit, so it can't hold up the bookings, job signals, Claude sessions or news. Both files have to be copied to the rig.
+- Database: migration 0017 (a table, the rig's door to it and the page's read). Nothing that is there changes. It is applied.
+- The note on why a job's "4 of 4" once stood for 41 minutes now gives the real reason, a power cut on the rig.
+- Tests for the tab in every state, the sender, and that a fault in one sender leaves the others alone.
+
 ## v0.20.0, 30/12/26 1734 hrs, Rig tab
 - Each running job in the Baton has a progress bar under its name.
 - A job that reports a count, such as "3 of 9 checks", shows its steps as blocks: done ones solid, the one it names framed as still in work, the rest empty. So "4 of 4" is not a full bar while the job still runs. Over 12 steps it is one length in place of blocks.

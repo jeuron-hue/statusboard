@@ -21,8 +21,12 @@ file), which sends the job signals in E:\\rig-board\\alive and the Claude sessio
 E:\\rig-board\\sessions to the Rig tab.
 
 News: after that, the same run hands over to rig_news.py (kept beside this file),
-which sends E:\\rig-board\\news.json to the News tab when it changes. A missing or broken
-rig_alive.py or rig_news.py, or any fault in them, never stops the booking push.
+which sends E:\\rig-board\\news.json to the News tab when it changes.
+
+The local model's sessions: last of all, the run hands over to rig_llm.py (kept beside this file),
+which sends the files in E:\\rig-board\\llm-sessions to the LLM tab. It comes last and has a time
+limit of its own, so it can hold up none of the others. A missing or broken rig_alive.py,
+rig_news.py or rig_llm.py, or any fault in them, never stops the booking push.
 
 Only the Python standard library is used.
 """
@@ -231,7 +235,8 @@ def main(argv=None):
 
 if __name__ == '__main__':
     rc = main()
-    # Alive signals (24/12/26), then the News tab (19/12/26). Neither lets a fault touch the booking push.
+    # Alive signals (24/12/26), the News tab (19/12/26), then the local model's sessions (01/01/27).
+    # None lets a fault touch the booking push or the ones before it.
     try:
         sys.dont_write_bytecode = True
         import rig_alive
@@ -242,6 +247,12 @@ if __name__ == '__main__':
         sys.dont_write_bytecode = True
         import rig_news
         rig_news.run_safely()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        sys.dont_write_bytecode = True
+        import rig_llm
+        rig_llm.run_safely()
     except Exception:  # noqa: BLE001
         pass
     sys.exit(rc)
