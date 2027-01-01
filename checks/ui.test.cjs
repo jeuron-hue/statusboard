@@ -18,7 +18,7 @@ function sampleData(now) {
   return {
     progress: [
       { id: 'localllm', name: 'Local LLM', state: 'on_track', next: 'P2-S10e grade', whose: 'claude', updated_at: iso(-1), source: 'brief', order: 1, link: 'https://claude.ai/project/abc' },
-      { id: 'jobhunt', name: 'Job hunt <img src=x onerror=alert(1)>', state: 'needs_you', next: 'Reply to recruiter', whose: 'gary', updated_at: iso(-2), due: '2026-12-31', order: 5, link: 'javascript:alert(1)' },
+      { id: 'jobhunt', name: 'Job hunt <img src=x onerror=alert(1)>', state: 'needs_you', next: 'Reply to recruiter', whose: 'gary', updated_at: iso(-2), due: new Date(now + 80 * H).toISOString().slice(0, 10), order: 5, link: 'javascript:alert(1)' },
       { id: 'weather', name: 'Weather', state: 'blocked', next: 'Waiting on API', whose: 'claude', updated_at: iso(-60), order: 3, link: 'https://claude.ai/project/w' },
       { id: 'chemnotes', name: 'Chem notes', state: 'idle', updated_at: iso(-300), order: 9 },
     ],
@@ -98,6 +98,7 @@ async function boot(opts) {
   const dom = new JSDOM(html, { url: 'https://example.test/statusboard/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   if (opts.ua) Object.defineProperty(w.navigator, 'userAgent', { value: opts.ua });
+  if (opts.sw) Object.defineProperty(w.navigator, 'serviceWorker', { value: opts.sw });
   if (opts.wide) w.matchMedia = (q) => ({ matches: /min-width/.test(q), addEventListener() {} });
   if (opts.tab) w.sessionStorage.setItem('sb-tab', opts.tab);
   w.Element.prototype.scrollIntoView = () => {}; // jsdom has no layout
@@ -105,7 +106,7 @@ async function boot(opts) {
   w.supabase = { createClient: () => fake.client };
   // The clock's own timer, so a test can run it at once instead of waiting.
   const every = w.setInterval.bind(w);
-  w.setInterval = (fn, ms) => { if (ms === 5e3) w.__tick = fn; return every(fn, ms); };
+  w.setInterval = (fn, ms) => { if (ms === 5e3) w.__tick = fn; if (ms === 3600e3) w.__hour = fn; return every(fn, ms); };
   w.eval(src('js/logic.js'));
   w.eval(src('js/app.js'));
   await settle();
@@ -192,7 +193,7 @@ test('sign in, then the Progress tab', () => page({ signedIn: false, data: sampl
   assert.equal(d.getElementById('p-idle-wrap').hidden, false);
   assert.equal(text(d.getElementById('p-idle-sum')), 'Show idle (1)');
   assert.equal(text(d.getElementById('count-progress')), '1');
-  assert.match(text(d.getElementById('p-readouts')), /Needs you 1 .*Blocked 1 .*Next date 31\/12\/26/);
+  assert.match(text(d.getElementById('p-readouts')), new RegExp(`Needs you 1 .*Blocked 1 .*Next date ${L.dstr(Date.now() + 80 * H - 8 * H)}`));
 }));
 
 // ---------- Progress tab: dropping a notice, or marking it done ----------
@@ -1645,6 +1646,79 @@ test('a reload stays on the tab in use; it is kept for this window only', async 
     assert.equal(w.localStorage.getItem('sb-tab'), null);
   });
   await page({ signedIn: true, data, tab: 'rig' }, async ({ d }) => assert.equal(d.getElementById('panel-rig').hidden, false));
+});
+
+// A service worker registration the test can hand new workers to. update() fails while down is set.
+function fakeWorker() {
+  const worker = (state) => Object.assign(new EventTarget(), { state, got: [], postMessage(m) { this.got.push(m); } });
+  const reg = Object.assign(new EventTarget(), { waiting: null, installing: null, looks: 0, down: false,
+    update: async () => { reg.looks++; if (reg.down) throw new Error('offline'); } });
+  const sw = Object.assign(new EventTarget(), { controller: {}, register: async () => reg });
+  // A new version comes in: found, downloaded, then waiting.
+  const release = (w = worker('installing')) => { reg.installing = w; reg.dispatchEvent(new Event('updatefound')); w.state = 'installed'; reg.installing = null; reg.waiting = w; w.dispatchEvent(new Event('statechange')); return w; };
+  return { sw, reg, release, worker };
+}
+// Puts the app out of view or back in, at a moment some minutes after the start.
+function viewer(d, w) {
+  const start = w.Date.now();
+  let seen = 'visible';
+  Object.defineProperty(d, 'visibilityState', { configurable: true, get: () => seen });
+  const at = (min) => { w.Date.now = () => start + min * 60e3; };
+  return { at, go: async (state, min) => { at(min); seen = state; d.dispatchEvent(new w.Event('visibilitychange')); await settle(); } };
+}
+
+test('new version: looked for on coming back, at most once in 3 minutes, and every hour in view', () => {
+  const f = fakeWorker();
+  return page({ signedIn: true, data: sampleData(Date.now()), sw: f.sw }, async ({ d, w }) => {
+    const v = viewer(d, w), bar = d.getElementById('update');
+    assert.equal(f.reg.looks, 0); // the browser looked by itself when the page loaded
+    await v.go('hidden', 10);
+    assert.equal(f.reg.looks, 0);
+    await v.go('visible', 11);
+    assert.equal(f.reg.looks, 1);
+    await v.go('hidden', 12); await v.go('visible', 13);
+    assert.equal(f.reg.looks, 1);
+    await v.go('visible', 14.5);
+    assert.equal(f.reg.looks, 2);
+    assert.equal(bar.hidden, true); // a look that finds nothing says nothing
+
+    v.at(74); w.__hour(); await settle();
+    assert.equal(f.reg.looks, 3);
+    await v.go('hidden', 75); v.at(134); w.__hour(); await settle();
+    assert.equal(f.reg.looks, 3); // not while nobody sees it
+
+    // offline: silent, and tried again the next time without the wait
+    f.reg.down = true;
+    await v.go('visible', 140);
+    assert.deepEqual([f.reg.looks, bar.hidden], [4, true]);
+    f.reg.down = false;
+    await v.go('visible', 140.5);
+    assert.equal(f.reg.looks, 5);
+
+    const first = f.release();
+    assert.equal(bar.hidden, false);
+    assert.equal(text(bar), 'A new version is ready. Reload');
+    assert.deepEqual(first.got, []); // nothing reloads by itself
+    const second = f.release(); // an even newer one before he pressed
+    d.getElementById('reload').click();
+    assert.deepEqual([first.got, second.got], [[], ['skip-waiting']]);
+  });
+});
+
+test('new version: one that already waits is offered when he comes back, and no first install is', async () => {
+  const f = fakeWorker();
+  await page({ signedIn: true, data: sampleData(Date.now()), sw: f.sw }, async ({ d, w }) => {
+    const v = viewer(d, w);
+    f.reg.waiting = f.worker('installed'); // it came while nothing here was told, such as in another window
+    await v.go('visible', 1);
+    assert.deepEqual([d.getElementById('update').hidden, f.reg.looks], [false, 0]);
+  });
+  const g = fakeWorker();
+  g.sw.controller = null; // the very first visit has no older version to leave
+  await page({ data: sampleData(Date.now()), sw: g.sw }, async ({ d }) => { g.release(); assert.equal(d.getElementById('update').hidden, true); });
+  // one that was still coming in when the page asked
+  const h = fakeWorker(), w1 = h.reg.installing = h.worker('installing');
+  await page({ data: sampleData(Date.now()), sw: h.sw }, async ({ d }) => { w1.state = 'installed'; w1.dispatchEvent(new Event('statechange')); assert.equal(d.getElementById('update').hidden, false); });
 });
 
 test('no em dashes anywhere on the page once drawn', () => page({ signedIn: true, data: sampleData(Date.now()) }, async ({ d }) => {
