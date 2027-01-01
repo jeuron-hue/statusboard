@@ -465,14 +465,14 @@ test('Rig tab: last seen alive in each state', () => {
     assert.deepEqual([...d.querySelectorAll('#r-baton .prog b')].map((b) => b.textContent), ['1 of 4 <b>months</b>', '2 of 4 months', '4 h of the 6 h booked']);
     assert.equal(s['by-hand'], 'Unknown Sends no signal');
     assert.match(s['next-up'], /^4 min ago \d{4} hrs, in the queue$/);
-    assert.equal(d.querySelector('#r-table td.alive').dataset.l, 'Last seen');
+    assert.equal(d.querySelector('#r-table td.alive').dataset.l, 'Last seen alive');
     assert.match(text(d.getElementById('r-table')), /not that it is getting anywhere/);
     assert.equal(text(d.getElementById('r-note')), '');
     // the card on top says it too
     assert.match(text(d.getElementById('r-readouts')), /^Rig now 3 jobs pilot, Local LLM, seen 3 min ago crashed, Local LLM, no sign of life by-hand, Local LLM /);
     // a finished job says nothing there, whatever signal was left behind
     assert.equal(d.querySelectorAll('#r-done td').length, 11);
-    assert.equal(text(d.querySelector('#r-done td[data-l="Last seen"]')), '');
+    assert.equal(text(d.querySelector('#r-done td[data-l="Last seen alive"]')), '');
     assert.equal(d.querySelector('#r-done td.alive'), null);
 
     // the runner removed pilot's file, and one crashed job is alone on the rig
@@ -541,18 +541,18 @@ test('Rig tab: Claude sessions in each state, in the jobs table', () => {
     const T = '\\d\\d/\\d\\d/\\d\\d \\d{4} hrs', tag = 'Claude session Step P2-S15';
     const rows = (id) => rowsIn(d, id === 'r-table' ? OPEN : [id]).map((tr) => Object.fromEntries([...tr.querySelectorAll('td')].map((td) => [td.dataset.l, text(td)])));
     const like = (row, want) => {
-      const all = { Project: 'Local LLM', Holds: '', 'Booked at': '', Started: T, 'Expected end': '', 'Actual end': 'Not yet', 'Last seen': '', 'Free in': '', 'Needs you': 'No', ...want };
+      const all = { Project: 'Local LLM', Holds: '', 'Booked at': '', Started: T, 'Expected end': '', 'Actual end': 'Not yet', 'Last seen alive': '', 'Free in': '', 'Needs you': 'No', ...want };
       assert.deepEqual(Object.keys(row).sort(), Object.keys(all).sort());
       for (const k of Object.keys(all)) assert.match(row[k], new RegExp('^' + all[k] + '$'), `${all.Session} ${k}`);
     };
     const r = rows('r-table');
     assert.equal(r.length, 6);
-    like(r[2], { Session: `h-you ${tag}`, Status: 'Waiting for you Open next: <a href="https://evil.example">https://evil.example</a>', 'Last seen': `Updated ${T}`, 'Needs you': 'Yes' });
-    like(r[1], { Session: `d-dead ${tag}`, Status: 'Running', 'Last seen': `No sign of life Last seen ${T}` });
-    like(r[0], { Session: `c-run ${tag} 3 of 8 files The session's own count`, Status: 'Running', 'Last seen': '3 min ago \\d{4} hrs' });
-    like(r[4], { Session: `f-job ${tag}`, Status: 'Waiting for a job Waits for vault-rebuild', 'Last seen': '2 min ago \\d{4} hrs' });
-    like(r[5], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat Open next: Local LLM chat', 'Last seen': `Updated ${T}` });
-    like(r[3], { Session: `e-queued ${tag}`, Status: 'Queued', 'Last seen': '2 min ago \\d{4} hrs' });
+    like(r[2], { Session: `h-you ${tag}`, Status: 'Waiting for you Open next: <a href="https://evil.example">https://evil.example</a>', 'Last seen alive': `Updated ${T}`, 'Needs you': 'Yes' });
+    like(r[1], { Session: `d-dead ${tag}`, Status: 'Running', 'Last seen alive': `No sign of life Last seen ${T}` });
+    like(r[0], { Session: `c-run ${tag} 3 of 8 files The session's own count`, Status: 'Running', 'Last seen alive': '3 min ago \\d{4} hrs' });
+    like(r[4], { Session: `f-job ${tag}`, Status: 'Waiting for a job Waits for vault-rebuild', 'Last seen alive': '2 min ago \\d{4} hrs' });
+    like(r[5], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat Open next: Local LLM chat', 'Last seen alive': `Updated ${T}` });
+    like(r[3], { Session: `e-queued ${tag}`, Status: 'Queued', 'Last seen alive': '2 min ago \\d{4} hrs' });
     const e = rows('r-done');
     assert.equal(e.length, 2);
     like(e[0], { Session: `b-broke ${tag}`, Status: 'Failed', 'Actual end': T });
@@ -578,8 +578,8 @@ test('Rig tab: Claude sessions in each state, in the jobs table', () => {
     d.querySelector('#r-fresh button').click();
     await settle();
     const q = rows('r-table'), p = rows('r-done');
-    like(q[0], { Session: `c-run ${tag}`, Status: 'Running', 'Last seen': `Rig not sending Last seen ${T}` });
-    like(q[1], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat', 'Last seen': `Updated ${T}` });
+    like(q[0], { Session: `c-run ${tag}`, Status: 'Running', 'Last seen alive': `Rig not sending Last seen ${T}` });
+    like(q[1], { Session: `g-chat ${tag}`, Status: 'Waiting for a chat', 'Last seen alive': `Updated ${T}` });
     like(p[1], { Session: `no-end ${tag}`, Status: `Failed Last seen ${T}`, 'Actual end': 'Not given' });
     assert.match(text(d.getElementById('r-note')), /can't tell which Claude sessions are still open/);
     assert.ok(c.classList.contains('info')); // nothing waits on Gary now
@@ -698,7 +698,7 @@ test('Rig tab: a line per piece of rig work says who has the baton and since whe
     const ws = r["World Sim rig rig-tidy, step pytest Claude session 4 of 5 The session's own count, written " + hrs(-300)];
     assert.equal(ws.Project, 'World Sim');
     assert.equal(ws.Status, `Working ${since}`);
-    assert.match(ws['Last seen'], /^Updated \d\d\/\d\d\/\d\d \d{4} hrs$/);
+    assert.match(ws['Last seen alive'], /^Updated \d\d\/\d\d\/\d\d \d{4} hrs$/);
     // the time it ended says it all for a finished one
     assert.equal(rows('r-done')[k('RT-1')].Status, `Finished Open next: Open CH-1 Last seen ${L8(now - 2 * 60e3)}`);
     // claude-rig has work in hand, so no idle line
@@ -757,7 +757,9 @@ test('Rig tab: two jobs side by side, and a job past its end', () => {
     data.rig.lines = run('worldsim', 'pytest', ['heavy'], -10);
     await again();
     assert.equal(text(cards()[0]), 'Rig now pytest World Sim');
-    assert.equal(text(cards()[1]), 'Free from Not known pytest is at or past its expected end');
+    assert.equal(text(cards()[1]), 'Free from Not known pytest is 10 min late');
+    assert.match(rows()[0], /Running 1 h, 10 min late 50 min was booked\. .* Not known 10 min late No$/);
+    assert.doesNotMatch(text(d.getElementById('r-baton')), /\bover\b/);
     data.rig.lines = [];
     await again();
     assert.equal(text(cards()[1]), 'Free from Now No live bookings left');
@@ -902,7 +904,7 @@ test('Rig tab: a running job and the session that works on it are one row', () =
     assert.equal(r.Job, 'ui3-attack-6 6 min of the 13 min booked Time, not work done claude-rig, UI-3 step 2b');
     assert.equal(r.Status, `Running UI-3 working since ${hrs(-10)} (10 min)`);
     assert.ok(r.Started.endsWith(`UI-3 from ${hrs(-65)}`));
-    assert.ok(r['Last seen'].endsWith(`UI-3 5 min ago, ${hrs(-5)}`));
+    assert.ok(r['Last seen alive'].endsWith(`UI-3 5 min ago, ${hrs(-5)}`));
     assert.equal(r['Needs you'], 'No');
     assert.doesNotMatch(text(d.getElementById('r-baton')), /wait/i);
 
@@ -914,7 +916,7 @@ test('Rig tab: a running job and the session that works on it are one row', () =
     assert.equal(r.Job, 'ui3-attack-6 6 min of the 13 min booked Time, not work done claude-rig, CH-1 step 2b claude-rig, UI-3 step 2b');
     assert.equal(r['Needs you'], 'Yes CH-1');
     assert.match(r.Status, /CH-1 needs you since/);
-    assert.ok(r['Last seen'].endsWith(`UI-3 no sign of life since ${hrs(-30)}`));
+    assert.ok(r['Last seen alive'].endsWith(`UI-3 no sign of life since ${hrs(-30)}`));
     assert.match(text(d.getElementById('r-readouts')), /Needs you 1 CH-1$/);
 
     // the rig went silent
@@ -922,7 +924,7 @@ test('Rig tab: a running job and the session that works on it are one row', () =
     data.rig.writer = { pushed_at: m(-31), alive_at: m(-31), sessions_at: m(-31), workers_at: m(-31) };
     await again();
     assert.match(head('r-baton'), /^Baton not known, /);
-    assert.ok(row('r-baton')['Last seen'].endsWith(`UI-3 last seen ${hrs(-32)}`));
+    assert.ok(row('r-baton')['Last seen alive'].endsWith(`UI-3 last seen ${hrs(-32)}`));
 
     // the job ended and the line still names it: a row of its own that waits for nothing
     data.rig.writer = { pushed_at: m(-1), alive_at: m(-1), sessions_at: m(-1), workers_at: m(-1) };
@@ -978,7 +980,7 @@ test('Rig tab: a running job has a bar, of its own steps or of its booked time, 
     assert.equal(words('plain'), '12 min of the 18 min booked Time, not work done');
     assert.match(text(row('plain').querySelector('td.alive')), / loading$/);
     assert.deepEqual(parts('over'), ['used', 'over']);
-    assert.equal(words('over'), '16 min over the 30 min booked Time, not work done');
+    assert.equal(words('over'), 'Running 46 min, 16 min late 30 min was booked. Time, not work done');
     // no sign of life: the bar stands where the job was last seen
     assert.ok(row('gone').querySelector('.p-off'));
     assert.equal(words('gone'), `15 min of the 1 h booked Time up to ${hrs(-30)}, not work done`);
@@ -1650,219 +1652,196 @@ test('no em dashes anywhere on the page once drawn', () => page({ signedIn: true
   assert.doesNotMatch(d.body.textContent, /\u2014/);
 }));
 
-// ---------- LLM tab (01/01/27): a quick look at the local model ----------
-// The sample board with a rig that sends, so that the rig's own counter is lit.
-function modelData(now) {
-  const data = sampleData(now);
-  data.rig.writer = { pushed_at: new Date(now - 60e3).toISOString() };
+// ---------- the model's own sessions in the Rig tab (01/01/27). Made-up data only ----------
+const mTime = (now) => (min) => new Date(now + min * 60e3).toISOString();
+const mSession = (now) => (job, kind, status, over) => ({ id: `s-${job}`, job, kind, status, who: 'Gary', device: 'Rig', model: 'sample-30b', start: mTime(now)(-28), last_seen: mTime(now)(-1), ...over });
+// A rig that sends, with one World Sim job behind whatever lines says.
+function modelRig(now, lines, sessions) {
+  const m = mTime(now), data = sampleData(now);
+  data.rig = { now: m(0), alive: [], sessions: [], workers: [], writer: { pushed_at: m(-1), alive_at: m(-1), sessions_at: m(-1), workers_at: m(-1) }, lines };
+  data.llm = { now: m(0), writer: { sent_at: m(-1), unread: 0, more: 0 }, sessions };
   return data;
 }
-function sampleModel(now) {
-  const m = (min) => new Date(now + min * 60e3).toISOString();
-  const s = (id, kind, status, over) => ({ id, kind, status, who: 'Gary', device: 'Rig', model: 'sample-30b', start: m(-130), last_seen: m(-2), ...over });
-  return { now: m(0), writer: { sent_at: m(-1), unread: 0, more: 0 }, sessions: [
-    s('chat-7', 'chat', 'idle', { device: 'Phone', start: m(-45) }),
-    s('task-3', 'task', 'running', { progress: '3 of 9 steps', until: m(45), tokens: 1234567 }),
-    s('order-2', 'order', 'waiting', { until: m(-20) }), s('order-3', 'order', 'queued', { start: undefined, who: 'Automatic', device: 'Automatic' }),
-    s('task-1', 'task', 'ended', { how: 'done', end: m(-60), last_seen: m(-60) }), s('task-2', 'task', 'ended', { how: 'error', end: m(-90), last_seen: m(-90) }), s('img-1', 'image', 'ended', { device: undefined, model: '<b>x</b>' }),
-  ] };
-}
-const modelRows = (d, id) => [...d.querySelectorAll(`#${id} ${DATA}`)].map(text);
-const modelHead = (d, id) => text(d.querySelector(`#${id} .sec`));
+const mBook = (now) => (project, job, a, b, end) => { const m = mTime(now), x = { project, job, holds: ['gpu', '8080'] };
+  return [{ ...x, event: 'claim', ts: m(Math.min(a, 0) - 5), planned_start: m(a), eta_end: m(b) }, ...(a <= 0 ? [{ ...x, event: 'start', ts: m(a) }] : []), ...(end === undefined ? [] : [{ ...x, event: 'end', ts: m(end), rc: 0 }])]; };
+const rigCells = (d, id) => [...d.querySelectorAll(`#${id} ${DATA}`)].map((tr) => Object.fromEntries([...tr.querySelectorAll('td')].map((c) => [c.dataset.l, text(c)])));
+const rigHead = (d, id) => text(d.querySelector(`#${id} .sec`));
+const reread = async (d) => { d.querySelector('#r-fresh button').click(); await settle(); };
 
-test('LLM tab: running first, then waiting and idle, ended ones folded, each with its own counts', () => {
-  const now = Date.now(), data = modelData(now);
-  const hrs = (min) => L.hrs(now + min * 60e3, now);
-  data.llm = sampleModel(now);
+test('Rig tab: a chat has the baton until the minutes he has set after the last message, and says so', () => {
+  const now = Date.now(), ses = mSession(now), book = mBook(now), m = mTime(now), hrs = (min) => `${L.hstr(now + min * 60e3)} hrs`;
+  const data = modelRig(now, [...book('localllm', 'ui-chat-x', -28, 32), ...book('worldsim', 'sample-gate', 45, 200)], [ses('ui-chat-x', 'chat', 'running', { device: 'Phone', quiet_min: 15 })]);
   return page({ signedIn: true, data }, async ({ d, calls }) => {
     assert.ok(calls.rpc.includes('board_llm'));
-    assert.equal(text(d.getElementById('count-llm')), '4');
-    d.getElementById('tab-llm').click();
-    assert.equal(d.getElementById('panel-llm').hidden, false);
-    assert.equal(d.getElementById('panel-rig').hidden, true);
-    assert.equal(text(d.getElementById('m-readouts')).replace(/^The rig .*?(?=Running now)/, ''), `Running now Task task-3, Rig until about ${hrs(45)} Waiting or idle 3 1 waiting, 1 queued, 1 idle Last ended Done Task, ${hrs(-60)}`);
-    assert.ok(d.querySelector('#m-readouts .r-ok') && !d.querySelector('#m-readouts .r-off'));
-    assert.equal(d.getElementById('m-note').childElementCount, 0);
-    assert.equal(modelHead(d, 'm-running'), 'Running 1 running');
-    assert.equal(d.getElementById('m-running').className, '');
-    const [run] = modelRows(d, 'm-running');
-    assert.match(run, /^Task task-3, sample-30b Rig Gary .* 2 h 10 min ago .* expected, in 45 min Running 3 of 9 steps 2 min ago .* hrs$/);
-    assert.doesNotMatch(text(d.getElementById('panel-llm')), /1,?234,?567|Calls|Files changed/); // figures are Local LLM's
-    assert.equal(modelHead(d, 'm-open'), 'Waiting or idle 1 waiting, 1 queued, 1 idle');
-    const open = modelRows(d, 'm-open');
-    assert.match(open[0], /^Work order order-2, .* expected, 20 min over Waiting 2 min ago/);
-    assert.match(open[1], /^Work order order-3, sample-30b Automatic Not yet Queued /); // who and device are one word, said once
-    assert.match(open[2], /^Chat chat-7, sample-30b Phone Gary .* Idle Open, not in use /);
-    // ended: folded until he opens it, and it stays open over a refresh
-    const fold = () => d.getElementById('m-ended-sum');
-    assert.equal(text(fold()), 'Ended 3, 1 with an error Show');
-    assert.equal(d.getElementById('m-ended').hidden, true);
-    fold().click();
-    d.querySelector('#m-fresh button').click();
-    await settle();
-    assert.equal(d.getElementById('m-ended').hidden, false);
-    assert.equal(fold().getAttribute('aria-expanded'), 'true');
-    const ended = modelRows(d, 'm-ended');
-    assert.match(ended[0], /^Task task-1, .* after 1 h 10 min Done$/);
-    assert.match(ended[1], /^Task task-2, .* after 40 min Error$/);
-    assert.match(ended[2], /^Image img-1, <b>x<\/b> Gary .* Not given Ended How was not given$/); // text, never markup
-    assert.deepEqual([...d.querySelectorAll('#m-ended .st')].map((x) => x.className), ['st s-done', 'st s-failed', 'st s-done']);
-    assert.equal(d.querySelectorAll('#panel-llm a').length, 0);
-    // it is a list of its own: nothing of it on the Rig tab
-    assert.doesNotMatch(text(d.getElementById('panel-rig')), /task-3|chat-7/);
+    assert.equal(d.getElementById('tab-llm'), null);
+    d.getElementById('tab-rig').click();
+    const look = () => [...d.querySelectorAll('#r-readouts .readout')].map(text);
+    assert.equal(look()[0], 'Rig now Chat Local LLM, seen 1 min ago In use. Has the rig until 15 min after the last message');
+    assert.match(look()[1], /, later if the chat goes on$/);
+    let [r] = rigCells(d, 'r-baton');
+    assert.equal(rigHead(d, 'r-baton'), 'Baton 1 job running');
+    assert.deepEqual([r.Project, r.Job, r['Expected end'], r.Status, r['Free in'], r['Needs you']], ['Local LLM', 'Chat Phone, ui-chat-x', 'Not fixed', 'In use Has the rig until 15 min after the last message', 'Not fixed', 'No']);
+    assert.match(r['Last seen alive'], /^1 min ago /);
+    assert.equal(d.querySelector('#r-baton .prog'), null); // its slot is a formality: no bar of it
+    assert.equal(rigCells(d, 'r-queued')[0].Status, 'Booked Waits for the chat');
+    assert.doesNotMatch(text(d.getElementById('panel-rig')), /sample-30b|rails/);
+
+    data.llm.sessions = [ses('ui-chat-x', 'chat', 'running', { until: m(50) })]; // World Sim's job waits, so it has an end now
+    await reread(d);
+    [r] = rigCells(d, 'r-baton');
+    assert.equal(r.Status, `In use A job is waiting, hands over at ${L.hrs(now + 50 * 60e3, now)}`);
+    assert.ok(r['Expected end'].endsWith(hrs(50)));
+    assert.match(r['Free in'], /^(49|50) min$/);
+
+    data.llm.sessions = [ses('ui-chat-x', 'chat', 'idle', { device: 'Phone', quiet_min: 15, until: m(6) })];
+    await reread(d);
+    [r] = rigCells(d, 'r-baton');
+    assert.match(r.Status, new RegExp(`^Quiet for [89] min Lets go of the rig at ${L.hrs(now + 6 * 60e3, now)}$`));
+    assert.ok(d.querySelector('#r-baton .s-quiet'));
+    assert.ok(r['Expected end'].endsWith(hrs(6)));
+    assert.match(r['Free in'], /^[56] min$/);
+    assert.match(look()[1], /, if the chat stays quiet$/);
   });
 });
 
-test('LLM tab: before the first list it says so, and looks switched off', () => page({ signedIn: true, data: modelData(Date.now()) }, async ({ d }) => {
-  assert.equal(d.getElementById('count-llm').hidden, true);
-  const shown = text(d.getElementById('m-readouts'));
-  assert.match(shown, /^The rig In use gate-rerun \(World Sim\) has the rig's card until about /); // known without the list
-  assert.equal(shown.slice(shown.indexOf('Running now')), 'Running now No reading No list yet Waiting or idle No reading No list yet Last ended No reading No list yet');
-  assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
-  assert.match(text(d.getElementById('m-note')), /^Nothing here yet The rig has not sent this list yet, so the board can't tell what the model itself is doing\. It comes with UI-6 /);
-  assert.equal(text(d.querySelector('#m-table tbody')), 'Running not known No list from the rig yet.');
-  assert.equal(d.getElementById('m-running').className, 'off');
-  assert.equal(d.querySelectorAll('#m-table tbody').length, 1);
-  assert.doesNotMatch(text(d.getElementById('m-table')) + text(d.getElementById('m-readouts')), /[Nn]othing is running|No session|None/); // no claim on the model's own sessions
-}));
-
-test('LLM tab: an empty list is a reading: no session', () => {
-  const now = Date.now(), data = modelData(now);
-  data.llm = { ...sampleModel(now), sessions: [] };
+test('Rig tab: a task shows its steps and when it is expected to end, and one that gave the rig away waits in Queued', () => {
+  const now = Date.now(), ses = mSession(now), book = mBook(now), m = mTime(now), hrs = (min) => `${L.hstr(now + min * 60e3)} hrs`;
+  const data = modelRig(now, book('localllm', 'ui-task-9', -70, 60), [ses('ui-task-9', 'task', 'running', { progress: '3 of 9 steps', until: m(41) }), ses('ui-chat-gone', 'chat', 'idle')]);
   return page({ signedIn: true, data }, async ({ d }) => {
-    assert.match(text(d.getElementById('m-readouts')), /Running now None No session running Waiting or idle 0 No other open Last ended None None on the list$/);
-    assert.equal(d.querySelectorAll('#m-readouts .r-off, #m-note .note').length, 0);
-    assert.equal(text(d.querySelector('#m-table table')).replace(/^.*Last seen alive /, ''), 'Running 0 running Nothing is running now. Waiting or idle none No other session is open.');
-    assert.equal(d.getElementById('count-llm').hidden, true);
+    const [r] = rigCells(d, 'r-baton');
+    assert.equal(r.Job, "Task Rig, ui-task-9 3 of 9 steps The task's own count");
+    assert.equal(r.Status, `Running Has the rig until about ${L.hrs(now + 41 * 60e3, now)}`);
+    assert.ok(d.querySelector('#r-baton .b-steps'));
+    assert.ok(r['Expected end'].endsWith(hrs(41)));
+    assert.equal(rigCells(d, 'r-queued').length, 0); // an open chat without the rig has no row
+    assert.match(text(d.getElementById('r-table')), /1 chat of the model is open and doesn't hold the rig\./);
+    assert.equal(text(d.getElementById('count-rig')), '1');
+
+    data.rig.lines = [...book('localllm', 'ui-task-9', -70, 60, -20), ...book('worldsim', 'sample-gate', -19, 90)];
+    data.llm.sessions = [ses('ui-task-9', 'task', 'waiting', { progress: '3 of 9 steps' })];
+    await reread(d);
+    assert.deepEqual(rigCells(d, 'r-baton').map((x) => x.Job.split(' ')[0]), ['sample-gate']);
+    const [q] = rigCells(d, 'r-queued');
+    assert.deepEqual([q.Project, q.Session, q.Holds, q.Status, q['Needs you']], ['Local LLM', 'Task Rig, ui-task-9', '', 'Waiting Gave the rig to another job, goes on when it is free', 'No']);
+    assert.equal(rigHead(d, 'r-queued'), 'Queued 1 waiting');
   });
 });
 
-test('LLM tab: no sign of life, a list that stopped, files not read and a failed read', () => {
-  const now = Date.now(), data = modelData(now);
-  const m = (min) => new Date(now + min * 60e3).toISOString();
-  data.llm = sampleModel(now);
-  data.llm.sessions[1].last_seen = m(-20);
-  data.llm.writer = { sent_at: m(-1), unread: 2, more: 5 };
-  const opts = { signedIn: true, data };
-  return page(opts, async ({ d, calls }) => {
-    const again = async () => { d.querySelector('#m-fresh button').click(); await settle(); };
-    // one dead session: in running, red, and not counted as running
-    assert.equal(modelHead(d, 'm-running'), 'Running 0 running, 1 with no sign of life');
-    assert.match(text(d.getElementById('m-readouts')), / Running now Not known 1 with no sign of life /);
-    assert.ok(d.querySelector('#m-readouts .r-stop'));
-    assert.match(modelRows(d, 'm-running')[0], / expected when last seen Running 3 of 9 steps No sign of life Last seen /);
-    assert.match(text(d.getElementById('m-note')), /^Not read 2 files could not be read at the last send\. A session may be missing here, or something here may show an old state\.$/);
-    assert.match(text(d.getElementById('m-ended')), /5 more not shown, since the list is full\.$/);
-
-    // the list stopped while the session still signed: nobody can tell, and nothing glows
-    data.llm = sampleModel(now);
-    data.llm.writer.sent_at = m(-15);
-    data.llm.sessions.forEach((s) => { if (s.status !== 'ended') s.last_seen = m(-17); });
-    await again();
-    assert.equal(modelHead(d, 'm-running'), 'Running not known, 1 open when the list last came');
-    assert.equal(d.getElementById('m-running').className, 'off');
-    assert.match(modelRows(d, 'm-running')[0], / expected when last seen Running 3 of 9 steps Not known now Last seen /);
-    assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
-    assert.match(text(d.getElementById('m-readouts')), / Running now Not known List last came /);
-    assert.match(text(d.getElementById('m-note')), /^List stopped This list last came .* only this list has stopped, so the board can't tell/);
-    data.llm.sessions = [];
-    await again();
-    assert.equal(text(d.getElementById('m-running')), 'Running not known, the list has stopped coming Nothing was running when the list last came.');
-
-    // a read that fails, refusal included, shows here only and signs nobody out
-    data.llm = sampleModel(now);
-    await again();
-    opts.llmError = { code: '42501', message: 'not allowed' };
-    await again();
-    assert.match(text(d.getElementById('m-err')), /^Could not read the model's sessions\. Showing what was read at \d{4} hrs\.$/);
-    assert.equal(d.getElementById('m-running').className, 'off');
-    assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
-    assert.equal(calls.signOut, 0);
-    assert.equal(d.getElementById('r-err').hidden, true);
+test('Rig tab: ended sessions stand with their booking, and an error is a failed job that asks nothing of him', () => {
+  const now = Date.now(), ses = mSession(now), book = mBook(now), m = mTime(now);
+  const data = modelRig(now, [...book('localllm', 'a', -90, -30, -40), ...book('localllm', 'b', -200, -130, -140), ...book('localllm', 'bare', -300, -250, -260)],
+    [ses('a', 'task', 'ended', { how: 'error', end: m(-40), progress: '2 of 9 steps' }), ses('b', 'chat', 'ended', { how: 'context full', end: m(-140), device: 'Laptop' }), ses('old', 'image', 'ended', { end: m(-900), device: undefined, job: '<b>x</b>' })]);
+  return page({ signedIn: true, data }, async ({ d }) => {
+    assert.equal(d.getElementById('r-done').hidden, true);
+    assert.equal(text(d.getElementById('r-done-sum')), 'Finished 4, 1 failed Show');
+    const r = rigCells(d, 'r-done');
+    assert.deepEqual(r.map((x) => [x.Job || x.Session, x.Status, x['Needs you']]), [['Task Rig, a 2 of 9 steps', 'Failed It ended with an error', 'No'], ['Chat Laptop, b', 'Context full', 'No'], ['bare', 'Done', 'No'], ['Image Gary, <b>x</b>', 'Ended How was not given', 'No']]);
+    assert.equal(d.querySelector('#panel-rig td b b'), null); // text, never HTML
+    assert.match(text(d.getElementById('r-readouts')), /^Rig now Free Nothing booked .* Needs you 0 /);
+    assert.equal(text(d.getElementById('count-rig')), '0');
   });
 });
 
-test('LLM tab: a database without the list yet fails on this tab only', () => page({ signedIn: true, data: modelData(Date.now()), llmError: { code: 'PGRST202', message: 'no function' } }, async ({ d, calls }) => {
-  assert.equal(text(d.getElementById('m-err')), "Could not read the model's sessions.");
-  assert.equal(d.querySelectorAll('#m-readouts .r-off').length, 3);
-  assert.equal(d.getElementById('m-table').childElementCount, 0);
-  assert.equal(calls.signOut, 0);
-  assert.ok(d.querySelectorAll('#r-baton tr').length > 1);
-}));
-
-test('LLM tab: is the rig free, by every booking on the Rig tab', () => {
-  const now = Date.now(), data = modelData(now), m = (min) => new Date(now + min * 60e3).toISOString();
-  const first = (d) => d.querySelector('#m-readouts .readout');
-  const opts = { signedIn: true, data };
-  data.rig.lines = [{ project: 'worldsim', job: 'sample-gate', event: 'claim', ts: m(-30), planned_start: m(-20), eta_end: m(40), holds: ['gpu', '8080'] }, { project: 'worldsim', job: 'sample-gate', event: 'start', ts: m(-20) }];
+test('Rig tab: with no list, an old one or a failed read the bookings stand, and nothing is said of a session now', () => {
+  const now = Date.now(), ses = mSession(now), m = mTime(now), name = 'ui-task-9';
+  const data = modelRig(now, mBook(now)('localllm', name, -70, 41), []), opts = { signedIn: true, data };
+  data.llm = undefined; // as it is before Local LLM's page writes any file
   return page(opts, async ({ d }) => {
-    const again = async () => { d.querySelector('#m-fresh button').click(); await settle(); };
-    assert.equal(text(first(d)), `The rig In use sample-gate (World Sim) has the rig's card until about ${L.hrs(now + 40 * 60e3, now)}.`);
-    assert.equal(first(d).className.trim(), 'readout');
-    data.rig.writer = { pushed_at: m(-200) };
-    await again();
-    assert.match(text(first(d)), /^The rig Not known When the rig last sent, .* sample-gate \(World Sim\) had the card\.$/);
-    data.rig.lines = [];
-    await again();
-    assert.match(text(first(d)), /^The rig Not known /); // silent is never free
-    assert.ok(first(d).classList.contains('r-off'));
+    const note = () => text(d.getElementById('r-note')), row = () => rigCells(d, 'r-baton')[0];
+    assert.deepEqual([row().Job.split(' ')[0], row().Status, note()], [name, 'Running', '']);
+    assert.match(text(d.getElementById('r-readouts')), /^Rig now ui-task-9 Local LLM Free from /);
+
+    data.llm = { now: m(0), writer: { sent_at: m(-20), unread: 2, more: 0 }, sessions: [ses(name, 'task', 'running', { until: m(41), last_seen: m(-22) })] };
+    await reread(d);
+    assert.match(row().Status, /^Running Running when last seen, expected until about (\d\d\/\d\d\/\d\d )?\d{4} hrs$/);
+    assert.match(row()['Last seen alive'], /^Not known now /);
+    assert.match(note(), /^Note The list of the model's own sessions last came .* who has the rig is right, but not what a chat or a task is doing now\.$/);
+    assert.match(text(d.getElementById('r-table')), /2 session files of the model could not be read/);
+    assert.equal(d.getElementById('r-baton').className, ''); // the baton itself is known
+
+    data.llm.writer = { sent_at: m(-1), unread: 0, more: 0 };
+    await reread(d);
+    assert.match(row()['Last seen alive'], /^No sign of life /);
+    assert.equal(rigHead(d, 'r-baton'), 'Baton 0 running, 1 with no sign of life');
+
+    data.llm.sessions = [ses(name, 'task', 'running')];
+    opts.llmError = { code: '42501', message: 'not allowed' }; // no reason to sign him out
+    await reread(d);
+    assert.match(text(d.getElementById('r-merr')), /^Could not read the model's own sessions\. Showing what was read at \d{4} hrs\.$/);
+    assert.match(row().Status, /when last seen/);
+    assert.equal(d.getElementById('app').hidden, false);
   });
 });
+
+test('Rig tab: a session that runs with no booking is a note, and the rig is then not called free', () => {
+  const now = Date.now(), data = modelRig(now, [], [mSession(now)('ui-task-9', 'task', 'running')]);
+  return page({ signedIn: true, data }, async ({ d }) => {
+    assert.match(text(d.getElementById('r-note')), /^Note 1 task of the model says it runs, but no job on the rig has started for it\. /);
+    assert.match(text(d.getElementById('r-readouts')), /^Rig now Not known The model runs with no booking Free from Not known The model runs with no booking /);
+    assert.equal(text(d.getElementById('r-baton')), 'Baton 0 running No booked job is running.');
+  });
+});
+
+test('a window that was left on the old LLM tab opens on the Rig tab', () => page({ signedIn: true, data: sampleData(Date.now()), tab: 'llm' }, async ({ d, w }) => {
+  assert.equal(d.getElementById('panel-rig').hidden, false);
+  assert.equal(w.sessionStorage.getItem('sb-tab'), 'rig');
+}));
 
 // Made-up states, never the real ones: this repo is public.
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 16) Chrome/140', WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140';
-test('LLM tab: no rails on the phone, and they are not even asked for', () => {
+const noSessions = (now) => ({ now: mTime(now)(0), writer: { sent_at: mTime(now)(-1), unread: 0, more: 0 }, sessions: [] });
+test('Rig tab: no rails on the phone, and they are not even asked for', () => {
   const data = sampleData(Date.now());
-  data.llm = sampleModel(Date.now());
+  data.llm = noSessions(Date.now());
   data.rails = { written: new Date().toISOString(), limits: [{ name: 'time', on: false }] };
   return page({ signedIn: true, data, ua: PHONE_UA }, async ({ d, w, calls }) => {
     assert.equal(calls.rails, false);
-    assert.equal(d.getElementById('m-rails').childNodes.length, 0);
-    assert.doesNotMatch(text(d.getElementById('panel-llm')), /rails?\b/i);
+    assert.equal(d.getElementById('r-rails').childNodes.length, 0);
+    assert.doesNotMatch(text(d.getElementById('panel-rig')), /rails?\b/i);
     w.localStorage.setItem('statusboard-this-is-the-rig', 'yes'); // the mark alone is not enough on a phone
-    d.querySelector('#m-fresh button').click();
+    d.querySelector('#r-fresh button').click();
     await settle();
     assert.equal(calls.rails, false);
-    assert.equal(d.getElementById('m-rails').childNodes.length, 0);
+    assert.equal(d.getElementById('r-rails').childNodes.length, 0);
   });
 });
 
-test('LLM tab: rails on the rig, once he has said that it is the rig, and never on when that is not known', () => {
+test('Rig tab: rails on the rig, once he has said that it is the rig, and never on when that is not known', () => {
   const data = sampleData(Date.now()), opts = { signedIn: true, data, ua: WINDOWS_UA }, now = Date.now(), m = (min) => new Date(now + min * 60e3).toISOString();
   return page(opts, async ({ d, w, calls }) => {
-    const again = async () => { d.querySelector('#m-fresh button').click(); await settle(); };
-    const box = d.getElementById('m-rails'), states = () => [...box.querySelectorAll('[data-l=State]')].map(text);
+    const again = async () => { d.querySelector('#r-fresh button').click(); await settle(); };
+    const box = d.getElementById('r-rails'), states = () => [...box.querySelectorAll('[data-l=State]')].map(text);
     // a Windows computer that is not marked, such as the laptop: one line, no rails, none asked for
     assert.equal(text(box), 'The rails show on the rig only. This is the rig');
     assert.equal(calls.rails, false);
-    d.getElementById('m-rig-yes').click();
-    assert.match(text(box), /^Rails Loading\. /);
-    assert.equal(d.activeElement.id, 'm-rig-no');
+    d.getElementById('r-rig-yes').click();
+    assert.match(text(box), /^The model's rails Loading\. /);
+    assert.equal(d.activeElement.id, 'r-rig-no');
     await settle();
     assert.equal(calls.rails, true);
     assert.equal(w.localStorage.getItem('statusboard-this-is-the-rig'), 'yes');
-    assert.equal(text(box), "Rails The rig sends no rails now, so the board can't tell which are on. This browser is marked as the rig. Not the rig");
+    assert.equal(text(box), "The model's rails The rig sends no rails now, so the board can't tell which are on. This browser is marked as the rig. Not the rig");
 
-    data.llm = sampleModel(now);
+    data.llm = noSessions(now);
     data.rails = { written: m(-2), always_on: 'Always on: made-up rule.', other: 1, limits: [
       { name: 'tool_calls', on: true, since: m(-60), values: { order: 7, chat: 1234 } }, { name: 'time', on: false }, { name: 'loop_stop', on: true }, { name: 'same_call', on: true }] };
     await again();
     assert.deepEqual([...box.querySelectorAll('tbody tr')].slice(0, 2).map(text).map((t) => t.replace(/\d{2}\/\d{2}\/\d{2} \d{4} hrs/, 'T')), ['Limit on tool calls On Since T', 'Limit on files changed Not given']);
-    assert.match(text(box), /^Rails 3 on, 1 off, 5 not given\. Written on the rig .* Limit on time Off /);
+    assert.match(text(box), /^The model's rails 3 on, 1 off, 5 not given\. Written on the rig .* Limit on time Off /);
     assert.match(text(box), / Always on: made-up rule\. The rig names 1 more that this board doesn't know yet\. This browser /);
     assert.doesNotMatch(text(box), /1,?234/); // on or off, no numbers
     assert.equal(box.querySelectorAll('input, a, select, table button').length, 0); // no switch yet
 
-    for (const stop of [() => { data.rails.written = m(-13); }, () => { data.llm.writer.sent_at = m(-15); data.rails.written = m(-16); }, () => { data.llm = sampleModel(now); data.rails.written = m(-1); opts.llmError = { code: 'x', message: 'network' }; }]) {
+    for (const stop of [() => { data.rails.written = m(-13); }, () => { data.llm.writer.sent_at = m(-15); data.rails.written = m(-16); }, () => { data.llm = noSessions(now); data.rails.written = m(-1); opts.llmError = { code: 'x', message: 'network' }; }]) {
       stop();
       await again();
       assert.equal(box.querySelector('table').className, 'rails off');
       assert.ok(states().every((t) => t.startsWith('Not known')), states().join());
-      assert.match(text(box), /^Rails Not known now\. Last written on the rig /);
+      assert.match(text(box), /^The model's rails Not known now\. Last written on the rig /);
       assert.doesNotMatch(text(box), /made-up rule|\d on, /);
     }
     opts.llmError = null;
-    d.getElementById('m-rig-no').click(); // the way back, and what was read goes with it
+    d.getElementById('r-rig-no').click(); // the way back, and what was read goes with it
     assert.equal(text(box), 'The rails show on the rig only. This is the rig');
     await again();
     assert.equal(calls.rails, false);

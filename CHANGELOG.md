@@ -2,6 +2,17 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.24.0, 01/01/27 2257 hrs, Rig tab
+- The LLM tab is gone. A chat, a task, a work order or an image of the rig's own model is a row of the Rig tab now, in the row of its own booking, so one place says who has the baton and until when.
+- A chat that is used has the rig until some minutes after the last message, and says how many: you set that in Local LLM's page. Once a job waits behind it, it says when it hands over. A quiet one says since when it is quiet and when it lets go of the rig. A task shows its steps and when it is expected to end.
+- Only what has started on the rig is in Baton. A task that gave the rig to another job stands in Queued, and an open chat without the rig is one small line under the table.
+- Free from no longer takes a chat's booked hour for its end.
+- A job past its expected end reads late, never over. Its bar says how long it has run, as in "Running 1 h 23 min, 23 min late", and Free in says "Not known" with how late it is.
+- Last seen alive has its full name on the phone too, and goes by the job's signal or the session's, whichever is newer.
+- The model's rails are at the foot of the Rig tab, on the rig only, with the same button.
+- Rig: tools/rig_llm.py passes on the name a session booked under and a chat's quiet minutes. It can wait for UI-6 of Local LLM's page.
+- Database: migration 0020 (two new columns, nothing removed). It is applied.
+
 ## v0.23.0, 01/01/27 2211 hrs, LLM tab
 - The LLM tab is a quick look now. First comes whether the rig is free, by every booking of every project, and "Not known" when the rig is silent. It works already, without the session files.
 - Each session shows its kind, where it came from, since when, until when if that is known, and how it ended. Tokens, speed, calls and files changed are gone: they are in Local LLM's own page.

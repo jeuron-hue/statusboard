@@ -24,7 +24,7 @@ News: after that, the same run hands over to rig_news.py (kept beside this file)
 which sends E:\\rig-board\\news.json to the News tab when it changes.
 
 The local model's sessions: last of all, the run hands over to rig_llm.py (kept beside this file),
-which sends the files in E:\\rig-board\\llm-sessions to the LLM tab. It comes last and has a time
+which sends the files in E:\\rig-board\\llm-sessions to the Rig tab. It comes last and has a time
 limit of its own, so it can hold up none of the others. A missing or broken rig_alive.py,
 rig_news.py or rig_llm.py, or any fault in them, never stops the booking push.
 

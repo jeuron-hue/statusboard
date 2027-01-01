@@ -1,11 +1,10 @@
 # statusboard
 
-A small phone app that shows six things at a glance:
+A small phone app that shows five things at a glance:
 
 - **Apps**: a tile for each of Gary's apps, lists and pages, with one or two sentences on how it stands and a button that opens it. Arrange lets you drag the tiles into your own order and sections.
 - **Progress**: how each of Gary's projects stands (needs you, blocked, on track, idle), with what is next and when it was last updated. Done on a card tells whoever posts it that you did it, and Drop tells them to leave that notice out, from the next scan on.
-- **Rig**: who has the shared rig now, when each job was last seen alive, what is booked next, and any booking that waits on Gary. Claude work on the rig shares the table, one line for each piece of work: who does it, who has the baton now and since when. The table has three sections: Baton (what runs now), Queued and Finished.
-- **LLM**: a quick look at the rig's own language model: whether the rig is free, which sessions run, since and until when, and how the last ones ended. Never what a session is about. Opened on the rig, it also shows the model's rails, on or off.
+- **Rig**: who has the shared rig now, when each job was last seen alive, what is booked next, and any booking that waits on Gary. Claude work on the rig shares the table, one line for each piece of work: who does it, who has the baton now and since when. So do the sessions of the rig's own language model: a chat or a task, and until when it has the rig, never what it is about. The table has three sections: Baton (what runs now), Queued and Finished. Opened on the rig, the tab also shows the model's rails, on or off.
 - **News**: the morning headlines the rig news feeder read, site by site, with a breach watch list on top.
 - **Relay**: which of Gary's chat projects, Duet channels and Code projects can message each other, when each connection was last used, and which chats have messages waiting to be read.
 

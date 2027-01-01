@@ -82,7 +82,7 @@ button.primary{background:radial-gradient(ellipse at center,var(--lit-mid),var(-
 button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visible,[role=tab]:focus-visible{outline:3px solid var(--wall-ink);outline-offset:2px}
 
 /* tabs */
-.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:10px 0;background:var(--paper)}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:10px 0;background:var(--paper)}
 /* fat square push-buttons in a black bezel; the pressed one is lit from behind */
 .tabs [role=tab]{width:100%;min-height:66px;flex-direction:column;gap:3px;padding:4px;border:4px solid var(--black);border-radius:6px;font:700 17px/20px var(--font-plate);letter-spacing:.02em}
 .tabs [role=tab][aria-selected=true]{background:radial-gradient(ellipse at center,var(--lit-mid),var(--lit) 55%,var(--lit-edge));color:var(--lit-ink)}
@@ -171,7 +171,7 @@ a.push:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
 /* no fresh reading: the window is dark and the dial is switched off */
 .readout.r-off b{background:var(--off);color:var(--off-ink)}
 /* free space: warn mark (100 GB or less) in amber, stop mark (40 GB or less) in red */
-.readouts.disks,#m-readouts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.readouts.disks{grid-template-columns:repeat(2,minmax(0,1fr))}
 .dial{margin:4px 0 0;border:3px solid var(--black);border-radius:5px 5px 0 0;border-bottom-width:5px;background:url(../img/dial.svg) center/100% 100% no-repeat,var(--face);overflow:hidden}
 .dial svg{display:block;width:100%;height:auto}
 .dial.off{background:url(../img/dial-dead.svg) center/100% 100% no-repeat,var(--off-face)}
@@ -258,6 +258,8 @@ td.t small{display:block;color:var(--ink-muted);font-size:12px}
 .st{display:inline-block;font-size:13px;line-height:18px;padding:1px 9px;border:1px solid var(--black);border-radius:3px;white-space:nowrap;font-weight:700;color:var(--l-ink)}
 .st.s-booked{background:var(--l-ivory)}
 .st.s-running{background:var(--l-green)}
+/* a chat that is quiet still has the rig, but is about to let it go: an outline on the glass */
+#r-baton .st.s-quiet{background:transparent;color:var(--scr-ink);border:1px solid var(--scr-ink)}
 .st.s-done{background:var(--l-off);color:var(--l-off-ink)}
 .st.s-cancelled{background:transparent;border:1px dashed var(--idle);color:var(--idle)}
 .st.s-stale,.st.s-failed{background:var(--l-red);color:var(--l-red-ink)}
@@ -281,7 +283,6 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
 .work{display:block}
 .words{overflow-wrap:anywhere;min-width:7em}
 .wide{min-width:12em}
-#m-table .words{min-width:6em}
 /* the model's rails: one table at every width. Off wants his eye, so it is amber; not known is dark */
 .rails{max-width:640px}
 .rails tbody th{padding:9px 8px;border-top:1px solid var(--line);vertical-align:top;font:700 14px/18px var(--font-sans);overflow-wrap:anywhere}
@@ -289,7 +290,6 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
 .rails.off{background:var(--off);border-color:var(--off-dim)}
 .rails.off :is(th,td,small){color:var(--off-ink);border-color:var(--off-dim)}
 .st.s-off{background:var(--l-amber)}
-td.t .ran{display:block;margin:0;font-family:var(--font-sans);line-height:16px;white-space:normal}
 .words small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px}
 /* a session that works on a running job shares the job's row: its facts sit under the job's, in each column */
 td.t .with,td .with{display:block;margin:2px 0 0;font-family:var(--font-sans);font-size:12px;line-height:16px;white-space:normal;overflow-wrap:anywhere}
@@ -297,7 +297,7 @@ td.words .job ~ .with{color:var(--ink)}
 .ses-h{font-size:15px;line-height:20px;font-weight:700;margin:16px 0 0;color:var(--wall-muted)}
 /* the three sections of the rig table: a name plate each. Finished folds */
 .sec th{border-top:1px solid var(--line);padding:12px 8px 10px;font-family:var(--font-sans);font-size:14px;line-height:22px}
-:is(#r-queued,#m-open) .sec th{border-top:0}
+#r-queued .sec th{border-top:0}
 .sec-n{display:inline-block;font:700 17px/22px var(--font-plate);letter-spacing:.02em;padding:1px 10px;background:var(--black);color:var(--plate-ink);border:1px solid var(--black-hi);border-radius:2px}
 .sec-c{margin-left:10px;font-weight:700}
 /* how many failures need Gary: stands out though the section is folded */
@@ -310,28 +310,28 @@ td.words .job ~ .with{color:var(--ink)}
 
 /* Baton is the green screen: only what is running now glows. When the rig stops sending, the
    screen is off: grey glass, no glow, and the words still say what was last known. */
-:is(#r-baton,#m-running) td,:is(#r-baton,#m-running) th{border-top:0;background:linear-gradient(var(--scr-line) 1px,var(--scr) 1px);color:var(--scr-ink)}
-:is(#r-baton,#m-running) .sec th{background:linear-gradient(var(--scr-glow),var(--scr))}
-:is(#r-baton,#m-running) .sec-n{background:var(--scr-ink);color:var(--scr);border-color:var(--scr-ink)}
-:is(#r-baton,#m-running) small,:is(#r-baton,#m-running) .muted,:is(#r-baton,#m-running) .says td,:is(#r-baton,#m-running) td::before,:is(#r-baton,#m-running) .a-unknown{color:var(--scr-muted)}
-:is(#r-baton,#m-running) td.words .job ~ .with,:is(#r-baton,#m-running) .a-fresh{color:var(--scr-ink)}
-:is(#r-baton,#m-running) .warn{color:#FFA79C}
-:is(#r-baton,#m-running) .kind{border-color:var(--scr-muted)}
+#r-baton td,#r-baton th{border-top:0;background:linear-gradient(var(--scr-line) 1px,var(--scr) 1px);color:var(--scr-ink)}
+#r-baton .sec th{background:linear-gradient(var(--scr-glow),var(--scr))}
+#r-baton .sec-n{background:var(--scr-ink);color:var(--scr);border-color:var(--scr-ink)}
+#r-baton small,#r-baton .muted,#r-baton .says td,#r-baton td::before,#r-baton .a-unknown{color:var(--scr-muted)}
+#r-baton td.words .job ~ .with,#r-baton .a-fresh{color:var(--scr-ink)}
+#r-baton .warn{color:#FFA79C}
+#r-baton .kind{border-color:var(--scr-muted)}
 /* one colour on this glass, so plates differ in finish: outline, bright, dim and half-bright, in turn */
-:is(#r-baton,#m-running) .ptag{background:transparent;color:var(--scr-ink);border:1px solid var(--scr-ink)}
-:is(#r-baton,#m-running) .ptag.k1,:is(#r-baton,#m-running) .ptag.k5,:is(#r-baton,#m-running) .ptag.k9{background:var(--scr-ink);color:var(--scr)}
-:is(#r-baton,#m-running) .ptag.k2,:is(#r-baton,#m-running) .ptag.k6,:is(#r-baton,#m-running) .ptag.k10{background:var(--scr-line)}
-:is(#r-baton,#m-running) .ptag.k3,:is(#r-baton,#m-running) .ptag.k7,:is(#r-baton,#m-running) .ptag.k11{background:var(--scr-muted);color:var(--scr);border-color:var(--scr-muted)}
-:is(#r-baton,#m-running) .ptag.blank{border-style:dashed}
-:is(#r-baton,#m-running).off td,:is(#r-baton,#m-running).off .sec th{background:linear-gradient(#55584C 1px,var(--off) 1px);color:var(--off-ink)}
-:is(#r-baton,#m-running).off .sec th{background:var(--off)}
-:is(#r-baton,#m-running).off .ptag{background:transparent;color:var(--off-ink);border-color:var(--off-ink)}
-:is(#r-baton,#m-running).off .ptag.k2,:is(#r-baton,#m-running).off .ptag.k6,:is(#r-baton,#m-running).off .ptag.k10{background:var(--off-dim)}
-:is(#r-baton,#m-running).off .ptag.k3,:is(#r-baton,#m-running).off .ptag.k7,:is(#r-baton,#m-running).off .ptag.k11{background:#96978A;color:#171915;border-color:#96978A}
-:is(#r-baton,#m-running).off .sec-n,:is(#r-baton,#m-running).off .ptag.k1,:is(#r-baton,#m-running).off .ptag.k5,:is(#r-baton,#m-running).off .ptag.k9{background:var(--off-ink);color:#22251F;border-color:var(--off-ink)}
-:is(#r-baton,#m-running).off small,:is(#r-baton,#m-running).off .muted,:is(#r-baton,#m-running).off .al.a-unknown,:is(#r-baton,#m-running).off td::before,:is(#r-baton,#m-running).off .says td,:is(#r-baton,#m-running).off .job ~ .with{color:var(--off-ink)}
-:is(#r-baton,#m-running).off .st.s-running{background:transparent;color:var(--off-ink);border:1px dashed var(--off-ink)}
-:is(#r-baton,#m-running).off .al.a-quiet{border-color:var(--off-ink)}
+#r-baton .ptag{background:transparent;color:var(--scr-ink);border:1px solid var(--scr-ink)}
+#r-baton .ptag.k1,#r-baton .ptag.k5,#r-baton .ptag.k9{background:var(--scr-ink);color:var(--scr)}
+#r-baton .ptag.k2,#r-baton .ptag.k6,#r-baton .ptag.k10{background:var(--scr-line)}
+#r-baton .ptag.k3,#r-baton .ptag.k7,#r-baton .ptag.k11{background:var(--scr-muted);color:var(--scr);border-color:var(--scr-muted)}
+#r-baton .ptag.blank{border-style:dashed}
+#r-baton.off td,#r-baton.off .sec th{background:linear-gradient(#55584C 1px,var(--off) 1px);color:var(--off-ink)}
+#r-baton.off .sec th{background:var(--off)}
+#r-baton.off .ptag{background:transparent;color:var(--off-ink);border-color:var(--off-ink)}
+#r-baton.off .ptag.k2,#r-baton.off .ptag.k6,#r-baton.off .ptag.k10{background:var(--off-dim)}
+#r-baton.off .ptag.k3,#r-baton.off .ptag.k7,#r-baton.off .ptag.k11{background:#96978A;color:#171915;border-color:#96978A}
+#r-baton.off .sec-n,#r-baton.off .ptag.k1,#r-baton.off .ptag.k5,#r-baton.off .ptag.k9{background:var(--off-ink);color:#22251F;border-color:var(--off-ink)}
+#r-baton.off small,#r-baton.off .muted,#r-baton.off .al.a-unknown,#r-baton.off td::before,#r-baton.off .says td,#r-baton.off .job ~ .with{color:var(--off-ink)}
+#r-baton.off .st.s-running{background:transparent;color:var(--off-ink);border:1px dashed var(--off-ink)}
+#r-baton.off .al.a-quiet{border-color:var(--off-ink)}
 /* a running row's bar, one colour on the glass like the rest, so its parts differ in shape. Steps are
    blocks: done is solid, the one in work a small block in a frame, the rest empty frames. Booked time
    is a thin striped scale between two ticks. Past the slot a tall mark stands at its end and dots run
@@ -350,20 +350,20 @@ td.words .job ~ .with{color:var(--ink)}
 .b-past{border-right:0}
 .b-past .used{border-right:0}
 .b-past .over{min-width:10px;margin:-3px 0;border-left:3px solid var(--b);background:radial-gradient(circle at 4px 3px,var(--b) 1.5px,transparent 2px) 0 50%/7px 6px repeat-x}
-.p-off,:is(#r-baton,#m-running).off .prog{--b:var(--off-ink);--b2:var(--off-face)}
-:is(#r-baton,#m-running) .p-off b{color:var(--scr-muted)}
-:is(#r-baton,#m-running).off .prog b{color:var(--off-ink)}
+.p-off,#r-baton.off .prog{--b:var(--off-ink);--b2:var(--off-face)}
+#r-baton .p-off b{color:var(--scr-muted)}
+#r-baton.off .prog b{color:var(--off-ink)}
 .p-off .b-steps .done{background:repeating-linear-gradient(90deg,var(--b) 0 1px,transparent 1px 3px)}
 .p-off .b-steps .doing{background:none;border-style:dashed}
 /* the glass in its bezel, on wide screens built from the cells' own borders */
 @media(min-width:1080px){
-  :is(#r-baton,#m-running) tr > :first-child{border-left:10px solid var(--black);padding-left:14px}
-  :is(#r-baton,#m-running) tr > :last-child{border-right:10px solid var(--black)}
-  :is(#r-baton,#m-running) tr:first-child th{border-top:10px solid var(--black);border-radius:22px 22px 0 0}
-  :is(#r-baton,#m-running) tr:last-child td{border-bottom:12px solid var(--black)}
-  :is(#r-baton,#m-running) tr:last-child td:first-child{border-radius:0 0 0 22px}
-  :is(#r-baton,#m-running) tr:last-child td:last-child{border-radius:0 0 22px 0}
-  :is(#r-baton,#m-running) tr:last-child td:only-child{border-radius:0 0 22px 22px}
+  #r-baton tr > :first-child{border-left:10px solid var(--black);padding-left:14px}
+  #r-baton tr > :last-child{border-right:10px solid var(--black)}
+  #r-baton tr:first-child th{border-top:10px solid var(--black);border-radius:22px 22px 0 0}
+  #r-baton tr:last-child td{border-bottom:12px solid var(--black)}
+  #r-baton tr:last-child td:first-child{border-radius:0 0 0 22px}
+  #r-baton tr:last-child td:last-child{border-radius:0 0 22px 0}
+  #r-baton tr:last-child td:only-child{border-radius:0 0 22px 22px}
 }
 /* eleven columns need about 1000 px, so the table stacks into labelled rows on anything narrower */
 @media(max-width:1079px){
@@ -379,16 +379,16 @@ td.words .job ~ .with{color:var(--ink)}
   .stack .says{display:block;background:transparent;border:1px dashed var(--line-strong)}
   .stack .says td{display:block;padding:2px 0;color:var(--wall-muted)}
   .stack .says td::before{content:none}
-  .stack .words,#m-table .words{min-width:0}
+  .stack .words{min-width:0}
   .stack .ses{background:var(--steel-2)} .ses td{background:transparent}
-  td.t small:not(.ran){display:inline;margin-right:6px}
+  td.t small{display:inline;margin-right:6px}
   /* the green screen in its bezel */
-  .stack :is(#r-baton,#m-running){margin-top:12px;padding:12px 12px 14px;border:11px solid var(--black);border-bottom-width:16px;border-radius:26px;background:radial-gradient(ellipse at 50% 35%,var(--scr-glow),var(--scr) 78%)}
-  .stack :is(#r-baton,#m-running).off{background:var(--off)}
-  .stack :is(#r-baton,#m-running) tr{background:transparent;border:0;border-top:1px solid var(--scr-line);border-radius:0;padding:9px 0;margin:0}
-  .stack :is(#r-baton,#m-running).off tr{border-top-color:#55584C}
-  .stack :is(#r-baton,#m-running) .sec{border:0;padding:0 0 9px}
-  .stack :is(#r-baton,#m-running) td,.stack :is(#r-baton,#m-running) .sec th{background:transparent}
+  .stack #r-baton{margin-top:12px;padding:12px 12px 14px;border:11px solid var(--black);border-bottom-width:16px;border-radius:26px;background:radial-gradient(ellipse at 50% 35%,var(--scr-glow),var(--scr) 78%)}
+  .stack #r-baton.off{background:var(--off)}
+  .stack #r-baton tr{background:transparent;border:0;border-top:1px solid var(--scr-line);border-radius:0;padding:9px 0;margin:0}
+  .stack #r-baton.off tr{border-top-color:#55584C}
+  .stack #r-baton .sec{border:0;padding:0 0 9px}
+  .stack #r-baton td,.stack #r-baton .sec th{background:transparent}
 }
 
 /* news: breach watch on top as an alarm tile, then a bank of small green screens, one a topic in
@@ -500,9 +500,8 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
    the single column above. */
 @media(min-width:900px){
   main{max-width:1320px;padding:16px 24px 40px}
-  .tabs{grid-template-columns:repeat(6,minmax(0,112px))}
+  .tabs{grid-template-columns:repeat(5,minmax(0,120px))}
   .readouts{grid-template-columns:repeat(3,minmax(0,320px))}
-  #m-readouts{grid-template-columns:repeat(4,minmax(0,1fr))}
   /* the rig's counters and dials share one desk */
   #panel-rig{display:flex;flex-wrap:wrap;justify-content:space-between}
   #panel-rig>*{flex:0 0 100%}

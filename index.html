@@ -48,7 +48,6 @@
       <button type="button" role="tab" id="tab-apps" aria-controls="panel-apps" aria-selected="true">Apps</button>
       <button type="button" role="tab" id="tab-progress" aria-controls="panel-progress" aria-selected="false" tabindex="-1">Progress <span class="count zero" id="count-progress">0</span></button>
       <button type="button" role="tab" id="tab-rig" aria-controls="panel-rig" aria-selected="false" tabindex="-1">Rig <span class="count zero" id="count-rig">0</span></button>
-      <button type="button" role="tab" id="tab-llm" aria-controls="panel-llm" aria-selected="false" tabindex="-1">LLM <span class="count" id="count-llm" hidden></span></button>
       <button type="button" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="false" tabindex="-1">News <span class="count zero" id="count-news">0</span></button>
       <button type="button" role="tab" id="tab-relay" aria-controls="panel-relay" aria-selected="false" tabindex="-1">Relay <span class="count" id="count-relay" hidden></span></button>
     </nav>
@@ -93,17 +92,10 @@
       <div class="readouts disks" id="r-disks"></div>
       <p class="fresh" id="r-fresh"></p>
       <p class="err" id="r-err" role="alert" hidden></p>
+      <p class="err" id="r-merr" role="alert" hidden></p>
       <div id="r-note"></div>
       <div id="r-table"></div>
-    </section>
-
-    <section role="tabpanel" id="panel-llm" aria-labelledby="tab-llm" hidden>
-      <div class="readouts" id="m-readouts"></div>
-      <p class="fresh" id="m-fresh"></p>
-      <p class="err" id="m-err" role="alert" hidden></p>
-      <div id="m-note"></div>
-      <div id="m-table"></div>
-      <div id="m-rails"></div>
+      <div id="r-rails"></div>
     </section>
 
     <section role="tabpanel" id="panel-news" aria-labelledby="tab-news" hidden>
@@ -128,7 +120,7 @@
     </section>
   </div>
 
-  <footer><span id="version">v0.23.0</span> · dates dd/mm/yy, times Singapore</footer>
+  <footer><span id="version">v0.24.0</span> · dates dd/mm/yy, times Singapore</footer>
 </main>
 <template id="dial"><svg viewBox="0 0 200 92"><path d="M98 112L99.2 18L100 14L100.8 18L102 112Z"/></svg></template>
 <div class="update" id="update" hidden><span>A new version is ready.</span><button type="button" id="reload">Reload</button></div>
