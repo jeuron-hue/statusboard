@@ -7,7 +7,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.21.0';
+  const APP_VERSION = '0.22.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -948,6 +948,38 @@
     if (v.more) says(done, `${v.more} more not shown, since the list is full.`);
     return add(tbl, head, done);
   }
+  // The model's limits (Gary, 01/01/27: "combine these?"), as Local LLM's page last wrote them. Shown
+  // only: they are switched on the rig. With no fresh word from the rig none reads on or off.
+  function limitsTable(m) {
+    const known = m.state === 'known', tbl = el('table', known ? 'limits' : 'limits off'), body = el('tbody');
+    m.rows.forEach((r) => {
+      const word = r.on === null ? 'Not given' : r.on ? 'On' : 'Off';
+      const st = cell('State', known ? el('span', 'st ' + (r.on === null ? 's-cancelled' : r.on ? 's-running' : 's-off'), word) : el('span', 'al a-quiet', 'Not known'));
+      if (known && Number.isFinite(r.since)) add(st, el('small', null, `Since ${L.dt(r.since)}`));
+      if (!known && r.on !== null) add(st, el('small', null, `Was ${word.toLowerCase()}`));
+      const name = el('th', null, r.name);
+      name.scope = 'row';
+      const tr = add(el('tr'), name, st);
+      // A value says what holds now, so it goes when that is not known, and says "if on" when it is off.
+      r.values.forEach((v) => { const td = cell('', v && known && document.createTextNode(v), v && known && !r.on && el('small', null, 'if on')); td.className = 'num'; add(tr, td); });
+      add(body, tr);
+    });
+    return add(tbl, add(el('thead'), add(el('tr'), ...['Limit', 'State', ...m.kinds].map((h) => el('th', null, h)))), body);
+  }
+  function drawLimits(v) {
+    const m = L.llmLimits(modelData, v), box = clear($('m-limits'));
+    if (!modelData) return;
+    const line = (words) => add(box, el('p', 'fresh', words));
+    add(box, el('h2', 'y-h', 'Limits'));
+    if (m.state === 'never') { line("The rig sends no limits now, so the board can't tell which are on."); return; }
+    line(m.state === 'known'
+      ? `${m.on} on, ${m.off} off${m.missing ? `, ${m.missing} not given` : ''}. Written on the rig ${L.dt(m.written)}.`
+      : `Not known now. Last written on the rig ${L.dt(m.written)}, and Local LLM's page writes them every 5 minutes while it runs.`);
+    add(box, limitsTable(m));
+    if (m.always && m.state === 'known') line(`Always on: ${m.always.replace(/^always on:? */i, '')}`);
+    if (m.other) line(`The rig names ${m.other} more that this board doesn't know yet.`);
+    line("This only shows them. They are switched on the rig, in Local LLM's own page.");
+  }
   function drawModel() {
     const now = Date.now();
     const v = L.llmView(modelData, modelAt, now, cut.llm);
@@ -974,7 +1006,8 @@
     const note = (stamp, words) => add(box, add(el('div', 'note'), el('span', 'stamp', stamp), el('p', null, words)));
     if (modelData && !v.has) note('Nothing here yet', "The rig has not sent this list yet, so the board can't tell whether the model is in use. It fills once two things are on the rig: the new sender, and UI-6 of Local LLM's page, which writes a file for each session.");
     else if (v.quiet) note('List stopped', `This list last came ${L.dt(v.sent)}, and it should come every 5 minutes. The PC may be asleep or offline, or only this list has stopped, so the board can't tell what the model is doing now.`);
-    if (v.unread) note('Not read', `${v.unread} session file${v.unread === 1 ? '' : 's'} could not be read at the last send. A session may be missing here or show an old state.`);
+    if (v.unread) note('Not read', `${v.unread} file${v.unread === 1 ? '' : 's'} could not be read at the last send. A session may be missing here, or a session or limit may show an old state.`);
+    drawLimits(v);
 
     const table = $('m-table');
     const focused = document.activeElement && document.activeElement.id === 'm-ended-sum';

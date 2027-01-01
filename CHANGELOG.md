@@ -2,6 +2,14 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.22.0, 01/01/27 2129 hrs, LLM tab
+- The limits that the rig's own model works under stand under its sessions on the LLM tab: which are on, which are off and since when, and the value of each for a work order and for a chat.
+- They are only shown. They are switched on the rig, in Local LLM's own page.
+- As long as the rig sends none, the tab says so. When they stop coming, every limit reads "Not known", never on.
+- Rig: tools/rig_llm.py also sends limits.json from the same folder.
+- Database: migration 0018 (one table, the rig's door takes the limits too, and the page's read returns them). It is applied.
+- Tests for the limits with made-up values.
+
 ## v0.21.0, 01/01/27 2122 hrs, LLM tab
 - A new tab, LLM, between Rig and News: the sessions of the rig's own model. It shows what runs, what waits or stands idle, and what has ended and how. Ended ones are folded.
 - Each session has its kind (chat, task, work order or image), model, device, start and end, progress, calls, files changed, tokens and speed. What a session is about never comes here.

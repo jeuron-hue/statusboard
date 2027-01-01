@@ -1741,7 +1741,7 @@ test('LLM tab: no sign of life, a list that stopped, files not read and a failed
     assert.match(text(d.getElementById('m-readouts')), /^Running now Not known 1 with no sign of life /);
     assert.ok(d.querySelector('#m-readouts .r-stop'));
     assert.match(modelRows(d, 'm-running')[0], / Running No sign of life Last seen /);
-    assert.match(text(d.getElementById('m-note')), /^Not read 2 session files could not be read at the last send\. A session may be missing here or show an old state\.$/);
+    assert.match(text(d.getElementById('m-note')), /^Not read 2 files could not be read at the last send\. A session may be missing here, or a session or limit may show an old state\.$/);
     assert.match(text(d.getElementById('m-ended')), /5 more not shown, since the list is full\.$/);
 
     // the list stopped while the session still signed: nobody can tell, and nothing glows
@@ -1779,3 +1779,31 @@ test('LLM tab: a database without the list yet fails on this tab only', () => pa
   assert.equal(calls.signOut, 0);
   assert.ok(d.querySelectorAll('#r-baton tr').length > 1);
 }));
+
+// Made-up values, never the real ones: this repo is public.
+test("LLM tab: the model's limits, shown only, and never on when that is not known", () => {
+  const data = sampleData(Date.now()), opts = { signedIn: true, data }, now = Date.now(), m = (min) => new Date(now + min * 60e3).toISOString();
+  return page(opts, async ({ d }) => {
+    const again = async () => { d.querySelector('#m-fresh button').click(); await settle(); };
+    const box = d.getElementById('m-limits'), states = () => [...box.querySelectorAll('[data-l=State]')].map(text);
+    assert.equal(text(box), "Limits The rig sends no limits now, so the board can't tell which are on.");
+
+    data.llm = { ...sampleModel(now), limits: { written: m(-2), always_on: 'Always on: made-up rule.', other: 1, limits: [
+      { name: 'tool_calls', on: true, since: m(-60), values: { order: 7, chat: 1234 } }, { name: 'time', on: false, values: { order: 8, chat: 'none' } },
+      { name: 'loop_stop', on: true }, { name: 'same_call', on: true }] } };
+    await again();
+    assert.deepEqual([...box.querySelectorAll('tbody tr')].slice(0, 2).map(text).map((t) => t.replace(/\d{2}\/\d{2}\/\d{2} \d{4} hrs/, 'T')), ['Tool calls On Since T 7 1,234', 'Files changed Not given']);
+    assert.match(text(box), /^Limits 3 on, 1 off, 5 not given\. Written on the rig .* Time Off 8 min if on none if on /);
+    assert.match(text(box), / Always on: made-up rule\. The rig names 1 more that this board doesn't know yet\. This only shows them\. /);
+    assert.equal(box.querySelectorAll('button, input, a, select').length, 0); // no switch
+
+    for (const stop of [() => { data.llm.limits.written = m(-13); }, () => { data.llm.limits.written = m(-2); data.llm.writer.sent_at = m(-15); data.llm.limits.written = m(-16); }, () => { data.llm = { ...data.llm, writer: { sent_at: m(-1) } }; data.llm.limits.written = m(-1); opts.llmError = { code: 'x', message: 'network' }; }]) {
+      stop();
+      await again();
+      assert.equal(box.querySelector('table').className, 'limits off');
+      assert.ok(states().every((t) => t.startsWith('Not known')), states().join());
+      assert.match(text(box), /^Limits Not known now\. Last written on the rig /);
+      assert.doesNotMatch(text(box), /1,234|made-up rule|\d on, /);
+    }
+  });
+});

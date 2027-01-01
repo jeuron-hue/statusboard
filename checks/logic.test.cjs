@@ -951,3 +951,20 @@ test('figures read with commas, and one that was not given stays empty', () => {
   assert.deepEqual([0, 7, 999, 1000, 1234567, 31.5, 1234.5].map(L.figure), ['0', '7', '999', '1,000', '1,234,567', '31.5', '1,234.5']);
   for (const v of [NaN, undefined, null, '12']) assert.equal(L.figure(v), '');
 });
+
+test("the model's limits: on and off only while they are known, and nothing missing is hidden", () => {
+  const at = (min) => new Date(NOW + min * L.MIN).toISOString();
+  const look = (limits, sent = -1, cut) => { const d = { now: at(0), writer: { sent_at: at(sent) }, sessions: [], limits }; return L.llmLimits(d, L.llmView(d, NOW, NOW, cut)); };
+  const list = [{ name: 'text_read', on: true, values: { chat: 1234, order: 'none' } }, { name: 'loop_stop', on: false, since: at(-60), values: { chat: 3 } }, { name: 'time', on: 'yes' }, { name: 'made_up', on: true }, null];
+  const m = look({ written: at(-12), limits: list, other: 1 });
+  assert.deepEqual([m.state, m.on, m.off, m.missing, m.rows.length, m.other], ['known', 1, 1, 7, 9, 1]);
+  assert.deepEqual(m.kinds, ['Work order', 'Chat']);
+  const row = (key) => m.rows.find((r) => r.key === key);
+  assert.deepEqual(row('text_read').values, ['none', '1,234 MB']);
+  assert.deepEqual([row('loop_stop').on, row('loop_stop').values.join(''), row('time').on], [false, '', null]);
+  assert.deepEqual(look({ written: at(-1), limits: [{ name: 'time', on: true, values: { image: 9 } }] }).kinds, ['Work order', 'Chat', 'Image']);
+  // the file is old, the list stopped, or the read failed: nobody knows now
+  assert.deepEqual([look({ written: at(-13), limits: list }), look({ written: at(-31), limits: list }, -30), look({ written: at(-1), limits: list }, -1, true)].map((x) => x.state), ['old', 'old', 'old']);
+  for (const odd of [null, undefined, {}, 'x', { written: 'x', limits: list }, { limits: list }]) assert.equal(look(odd).state, 'never');
+  assert.equal(L.llmLimits({ limits: { written: at(-1), limits: list } }, L.llmView(null, NOW, NOW)).state, 'never');
+});
