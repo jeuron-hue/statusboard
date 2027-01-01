@@ -2,6 +2,11 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.24.1, 02/01/27 0009 hrs, new versions
+- The app looks for a new version each time you come back to it, and every hour while it stays open in view. Until now it looked only when it was opened fresh.
+- The rest is as before: the bar with Reload shows when a new version is ready, and nothing reloads by itself.
+- Tests: one that failed on any day after 31/12/26 goes by today's date now.
+
 ## v0.24.0, 01/01/27 2257 hrs, Rig tab
 - The LLM tab is gone. A chat, a task, a work order or an image of the rig's own model is a row of the Rig tab now, in the row of its own booking, so one place says who has the baton and until when.
 - A chat that is used has the rig until some minutes after the last message, and says how many: you set that in Local LLM's page. Once a job waits behind it, it says when it hands over. A quiet one says since when it is quiet and when it lets go of the rig. A task shows its steps and when it is expected to end.

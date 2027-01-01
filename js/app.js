@@ -7,11 +7,13 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.24.0';
+  const APP_VERSION = '0.24.1';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
   const CLOCK_MS = 5e3;
+  const LOOK_GAP_MS = 3 * 60e3; // the least time between two looks for a new version on coming back
+  const LOOK_MS = 60 * 60e3; // and how often a window that stays open looks
   const SAVE_MS = 20e3; // no answer to a save by then counts as not saved
   const UNDO_MS = 20e3; // how long the Undo bar stays after Drop or Done
   const L = window.SBLogic;
@@ -1324,12 +1326,26 @@
   $('version').textContent = 'v' + APP_VERSION;
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').then((reg) => {
-      const offer = (w) => { if (w && navigator.serviceWorker.controller) { $('update').hidden = false; $('reload').onclick = () => w.postMessage('skip-waiting'); } };
+      const offer = (w) => { if (w && navigator.serviceWorker.controller) { $('update').hidden = false; $('reload').onclick = () => (reg.waiting || w).postMessage('skip-waiting'); } };
+      const watch = (w) => { if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); };
       if (reg.waiting) offer(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
-      });
+      watch(reg.installing);
+      reg.addEventListener('updatefound', () => watch(reg.installing));
+      // The browser itself looks for a new version only when the page loads, and an installed app can stay
+      // open for days. So it also looks each time he comes back, and every hour while it stays in view
+      // (Gary's yes, 02/01/27). It only offers: nothing reloads by itself. A look that fails says nothing,
+      // and the next time he comes back it is tried again.
+      let looked = Date.now();
+      const look = (gap) => {
+        if (document.visibilityState !== 'visible') return;
+        offer(reg.waiting);
+        const now = Date.now(), since = now - looked;
+        if (since >= 0 && since < gap) return;
+        looked = now;
+        Promise.resolve(reg.update()).catch(() => { looked = -Infinity; });
+      };
+      document.addEventListener('visibilitychange', () => look(LOOK_GAP_MS));
+      setInterval(() => look(LOOK_GAP_MS), LOOK_MS);
     }).catch(() => { /* app still works without offline */ });
     let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
