@@ -1,5 +1,5 @@
 """statusboard LLM sender: sends E:\\rig-board\\llm-sessions\\*.json (the local model's own
-sessions, and its rails) to the LLM tab.
+sessions, and its rails) to the Rig tab.
 
 What it does, in plain words:
 - Local LLM's page keeps one small file for each session of the model: a chat, a task, a work
@@ -29,7 +29,14 @@ A session file holds:
   who            must   Gary, Eric or Automatic
   start          must   ISO time with offset, as 2027-01-09T21:07:00+08:00. A queued one has none.
   last_seen      must   ISO time with offset, rewritten every 5 minutes until the end
-  until          while open: when it is expected to end, ISO time with offset, if that is known
+  job            the name under which it booked the rig, exactly as in claims.jsonl (project localllm),
+                 so that the page shows the two as one row. Up to 60 letters, digits, dots, hyphens
+                 and underscores. Its newest booking, if it has had several; none before the first.
+  until          while open: when it lets go of the rig, ISO time with offset, if that is known. For
+                 an idle chat that is the last message plus quiet_min. A chat in use gives none while no
+                 job waits behind it. Once one does, it is when the chat hands the rig over to it.
+  quiet_min      chats only, while open: how many minutes after the last message it lets go, as he has
+                 set it in Local LLM's page. A whole number, 1 to 1440.
   end            once ended, ISO time with offset
   how            once ended: done, loop, time, stopped, context full or error
   model          up to 60 characters
@@ -118,8 +125,13 @@ def clean(d, now):
         until = ra.parse_ts(d.get('until'))
         if until and (start is None or until > start):
             out['until'] = until.isoformat()
+        quiet = d.get('quiet_min')
+        if d['kind'] == 'chat' and type(quiet) is int and 1 <= quiet <= 1440:
+            out['quiet_min'] = quiet
     if d.get('device') in DEVICES:
         out['device'] = d['device']
+    if isinstance(d.get('job'), str) and ID.fullmatch(d['job']):
+        out['job'] = d['job']
     model, progress = ra.text(d.get('model'), 60), ra.text(d.get('progress'), 60)
     if model and '\\' not in model:
         out['model'] = model
@@ -240,7 +252,7 @@ def send(token, items, unread, more, limits, timeout=10):
 
 def run(argv=None):
     """Send the set if due. Returns 0 sent or nothing to do, 1 skipped, 2+ failed."""
-    ap = argparse.ArgumentParser(description="Send the local model's sessions and rails to the statusboard LLM tab.", add_help=argv is not None)
+    ap = argparse.ArgumentParser(description="Send the local model's sessions and rails to the statusboard Rig tab.", add_help=argv is not None)
     ap.add_argument('--folder', default=DEFAULT_FOLDER, help='folder of session files')
     ap.add_argument('--home', default=ra.home_dir(), help='folder for token, state and log')
     ap.add_argument('--force', action='store_true', help='send even if not due')

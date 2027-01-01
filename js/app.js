@@ -7,7 +7,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.23.0';
+  const APP_VERSION = '0.24.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -628,7 +628,7 @@
   function cell(label, ...kids) { const td = el('td'); td.dataset.l = label; add(td, ...kids); return td; }
   // Last seen alive, for live bookings. The words claim only that the job was open at that time.
   function aliveCell(a, clock) {
-    const td = cell('Last seen');
+    const td = cell('Last seen alive');
     td.className = 'alive';
     const chip = (cls, words) => add(td, el('span', 'al a-' + cls, words));
     const line = (words) => add(td, el('small', null, words));
@@ -653,7 +653,7 @@
     const [say, note] = L.barWords(b, progress, who, now);
     return add(el('span', 'prog' + (Number.isFinite(b.at) ? ' p-off' : '')), lane, el('b', null, say), el('small', null, note));
   }
-  // The parts of a table in sections, for the Rig and LLM tabs. cols is how many columns it has.
+  // The parts of a table in sections, cols is how many columns it has.
   function tableParts(cols) {
     const wide = (tag, cls, ...kids) => { const c = add(el(tag, cls), ...kids); c.colSpan = cols; return c; };
     const head = (...kids) => { const h = wide('th', null, ...kids); h.scope = 'rowgroup'; return add(el('tr', 'sec'), h); };
@@ -678,7 +678,8 @@
       },
     };
   }
-  // One table for jobs and Claude sessions (Gary, 25/12/26), in three sections since 26/12/26:
+  // One table for jobs and Claude sessions (Gary, 25/12/26), the model's own sessions among the jobs
+  // since 01/01/27 ("U can combine them"), in three sections since 26/12/26:
   // Baton and Queued always open, Finished folded until he opens it. Rows as L.rigRows gives them.
   // ctx has the live bookings, their overlaps, the time and alive, which gives a booking's aliveOf
   // result. An ended row gets no alive, and its Last seen cell stays empty.
@@ -686,12 +687,12 @@
   let doneOpen = false;
   function rigTable(rows, idle, ctx) {
     const { section, says, fold } = tableParts(COLUMNS.length);
-    const draw = (body, list, c) => list.forEach((r) => add(body, r.b ? jobRow(r.b, c, r.with || []) : sessionRow(r.s, c, r)));
+    const draw = (body, list, c) => list.forEach((r) => add(body, r.b ? jobRow(r.b, c, r.with || []) : r.m ? modelRow(r.m, c) : sessionRow(r.s, c, r)));
 
     const n = rows.running;
     const baton = section('r-baton', 'Baton', L.runningText(n, ctx.quiet));
     if (ctx.dead) baton.className = 'off';
-    if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, ctx.quiet ? 'Nothing was running when the rig last sent.' : 'Nothing is running now.');
+    if (!(n.jobs + n.sessions + n.lost + n.stale)) says(baton, ctx.quiet ? 'Nothing was running when the rig last sent.' : ctx.loose ? 'No booked job is running.' : 'Nothing is running now.');
     draw(baton, rows.baton, { ...ctx, inBaton: true });
     const queued = section('r-queued', 'Queued', `${rows.waiting} waiting`);
     idle.forEach((w) => says(queued, w.words, w.late ? 'late' : null));
@@ -709,16 +710,23 @@
   // with the session's name in front, so nothing of them is dropped and nothing reads as waiting.
   function jobRow(b, { shown, clashes, now, alive, inBaton, dead, known }, mine) {
     const start = Number.isFinite(b.started) ? b.started : b.planned;
+    // A session of the model in this booking: its words, while the booking is open and it is too.
+    const m = b.m, on = !!m && !m.over && b.status === 'running', says = on ? L.modelSays(m, alive.clock) : null;
     const actual = timeCell('Actual end', L.actualEnd(b));
     if (L.live(b.status)) add(actual, el('span', 'muted', 'Not yet'));
     else if (b.status === 'cancelled') add(actual, document.createTextNode(' '), el('small', null, 'cancelled'));
-    const st = cell('Status', el('span', 'st s-' + b.status, L.STATUS_WORD[b.status]));
-    if (b.status === 'failed') { st.className = 'words'; add(st, el('small', null, `Exit code ${b.rc}`)); }
-    const waits = L.waitsOnGary(b) ? ['you'] : L.jobWaits(b, shown);
+    const ended = m && m.how && b.status === 'done';
+    const st = cell('Status', el('span', 'st s-' + b.status + (says && m.sure && m.status === 'idle' ? ' s-quiet' : ''), ended ? m.word : (says && says.word) || L.STATUS_WORD[b.status]));
+    if (m) st.className = 'words';
+    if (says && says.line) add(st, el('small', 'keeps', says.line));
+    if (m && m.over && L.live(b.status)) add(st, el('small', null, `The ${m.kind.toLowerCase()} has ended, its booking has not`));
+    if (b.status === 'failed') { st.className = 'words'; add(st, el('small', null, b.rc ? `Exit code ${b.rc}` : 'It ended with an error')); }
+    if (m && m.how && b.status === 'cancelled') add(st, el('small', null, m.word));
+    const waits = L.waitsOnGary(b) ? ['you'] : L.jobWaits(b, shown, callIt);
     if (waits.length) { st.className = 'words'; add(st, el('small', null, `Waits for ${waits.join(', ')}`)); }
     clashes.filter((c) => c.a === b || c.b === b).forEach((c) => {
       const other = c.a === b ? c.b : c.a;
-      add(st, el('span', 'warn', `Overlaps ${other.job}`));
+      add(st, el('span', 'warn', `Overlaps ${callIt(other)}`));
     });
     const asks = mine.filter((s) => s.needs);
     let needs;
@@ -732,13 +740,22 @@
     } else {
       needs = el('span', 'needs muted', 'No');
     }
-    const name = cell('Job', el('span', 'job', b.job));
+    const name = cell('Job', el('span', 'job', m ? m.kind : b.job));
+    if (m) { name.className = 'words'; add(name, el('small', null, [m.from, b.job].filter(Boolean).join(', '))); }
     const begun = timeCell(b.started ? 'Started' : 'Start', start);
     const sign = alive ? alive.of(b) : {};
-    const bar = inBaton && L.barOf({ ...sign, start: b.started, end: b.eta, clock: alive.clock, dead, known });
-    if (bar) { name.className = 'words'; add(name, drawBar(bar, sign.progress, 'job', now)); }
+    // A chat's slot on the board is a formality, so its time gets no bar.
+    const bar = inBaton && L.barOf({ ...sign, start: b.started, end: m && m.chat ? NaN : b.eta, clock: alive.clock, dead, known });
+    if (bar) { name.className = 'words'; add(name, drawBar(bar, sign.progress, m ? m.kind.toLowerCase() : 'job', now)); }
     // A count that has its bar stands there, and not here a second time.
-    const seen = alive ? aliveCell(bar && bar.kind === 'steps' ? { ...sign, progress: '' } : sign, alive.clock) : cell('Last seen');
+    const seen = alive ? aliveCell(bar && bar.kind === 'steps' ? { ...sign, progress: '' } : sign, alive.clock) : cell('Last seen alive');
+    if (!alive && m && m.progress) add(name, el('small', null, m.progress));
+    // Until when: what the session says, else the booking's own end. A chat has none, unless it is quiet.
+    const open = on && m.chat && !Number.isFinite(says.until), until = says && Number.isFinite(says.until) ? says.until : b.eta;
+    const due = timeCell('Expected end', open ? NaN : until), [freeIn, late] = L.freeIn({ ...b, eta: until }, now);
+    const free = cell('Free in', open ? el('span', 'muted', 'Not fixed') : document.createTextNode(freeIn), late && el('small', null, late));
+    if (late) free.className = 'words';
+    if (open) add(due, el('span', 'muted', 'Not fixed'));
     if (mine.length) { name.className = 'words'; st.className = 'words wide'; }
     mine.forEach((s) => {
       const line = (td, words) => add(td, el('small', 'with', words));
@@ -759,12 +776,29 @@
       cell('Holds', document.createTextNode(b.holds.length ? b.holds.join(', ') : 'none listed')),
       timeCell('Booked at', b.claimTs),
       begun,
-      timeCell('Expected end', b.eta),
+      due,
       actual,
       st,
       seen,
-      cell('Free in', document.createTextNode(L.freeIn(b, now))),
+      free,
       cell('Needs you', needs));
+  }
+  const callIt = (b) => (b.m ? `the ${b.m.kind.toLowerCase()}` : b.job);
+  // A session of the model with no booking on the board: one that waits for the rig or an ended one. The
+  // rest of them are in the row of their booking (L.joinModels).
+  function modelRow(s, { now, alive }) {
+    const name = cell('Session', el('span', 'job', s.kind), el('small', null, [s.from, s.job || s.id].filter(Boolean).join(', ')));
+    const st = cell('Status', el('span', 'st s-' + (s.how === 'error' ? 'failed' : s.over ? 'done' : 'booked'), s.how === 'error' ? L.STATUS_WORD.failed : s.word),
+      el('small', null, s.how === 'error' ? 'It ended with an error' : s.over ? (s.how ? '' : 'How was not given') : s.status === 'waiting' ? 'Gave the rig to another job, goes on when it is free' : 'Not on the board yet'));
+    name.className = st.className = 'words';
+    if (s.over && s.progress) add(name, el('small', null, s.progress));
+    const end = timeCell('Actual end', s.end);
+    if (!s.over) add(end, el('span', 'muted', 'Not yet'));
+    else if (!Number.isFinite(s.end)) add(end, el('span', 'muted', 'Not given'));
+    return add(el('tr'),
+      projectCell('localllm'), name, cell('Holds'), cell('Booked at'), timeCell('Started', s.start), timeCell('Expected end', s.until), end, st,
+      alive && s.sign ? aliveCell({ kind: s.sign, ts: s.ts, progress: s.progress, silent: 'Not known now' }, alive.clock) : cell('Last seen alive'),
+      cell('Free in'), cell('Needs you', el('span', 'needs muted', 'No')));
   }
   // A Claude session that runs on the rig with no window. It books nothing, so Holds, Booked at,
   // Expected end and Free in stay empty. Every string is drawn as text, never a link: "next" is
@@ -804,7 +838,7 @@
     if (!alive && Number.isFinite(s.ts) && !(hasEnd && Math.abs(s.ended - s.ts) < L.MIN)) line(st, `Last seen ${L.dt(s.ts)}`);
     name.className = 'words'; st.className = 'words wide';
     // A state with no process to sign for it only says when it last changed.
-    let seen = cell('Last seen');
+    let seen = cell('Last seen alive');
     if (alive && s.kind) seen = aliveCell({ kind: s.kind, ts: s.ts, progress }, alive.clock);
     else if (alive) { seen.className = 'alive'; line(seen, Number.isFinite(s.ts) && `Updated ${L.dt(s.ts)}`); line(seen, progress); }
     return add(el('tr', 'ses'),
@@ -820,8 +854,11 @@
     // Signals are judged at the moment they were read, by the server's clock, so neither a phone
     // clock that is off nor a phone that lost its connection makes a live job look dead.
     const { readAt, signals, ses, last, quiet, dead, known } = L.rigState(rigData, rigAt, now, cut.rig);
-    const alive = { of: (b) => L.aliveOf(b, signals), clock: readAt + (Number.isFinite(rigAt) ? now - rigAt : 0) };
-    const rows = L.rigRows(v, ses, readAt, (b) => alive.of(b).kind === 'lost');
+    // The local model's own sessions, each in the row of its booking.
+    const m = L.llmView(modelData, modelAt, now, cut.llm), models = L.joinModels(v, m);
+    const clock = readAt + (Number.isFinite(rigAt) ? now - rigAt : 0);
+    const alive = { of: (b) => { const a = L.aliveWith(L.aliveOf(b, signals), b.m); return a.kind === 'quiet' && !dead ? { ...a, silent: 'Not known now' } : a; }, clock };
+    const rows = L.rigRows(v, ses, readAt, (b) => alive.of(b).kind === 'lost', models);
     // Who is on the rig now: one job by name, or how many and each of them under it.
     const on = v.holders.map((b) => {
       const a = alive.of(b);
@@ -829,17 +866,18 @@
     });
     // Sessions book nothing, so the rig is free beside them, and the small text names them.
     const at = (quiet ? [] : rows.alone).map((s) => (s.worker ? `${s.worker} is on ${s.session}` : `Claude session ${s.session} is running`));
-    const nowOn = !on.length ? ['Free', [v.shown.length ? 'Next: ' + v.shown[0].job : 'Nothing booked', ...at]]
-      : on.length === 1 ? [on[0].b.job, L.pname(on[0].b.project) + on[0].seen]
-        : [`${on.length} jobs`, on.map((o) => `${o.b.job}, ${L.pname(o.b.project)}${o.seen}`)];
-    // A job past its expected end gives no time to go by, so the rig is not called free then.
-    const free = v.freeAt > now + L.MIN ? [L.hstr(v.freeAt) + ' hrs', L.dstr(v.freeAt)]
-      : on.length ? ['Not known', `${on[0].b.job} is ${Number.isFinite(on[0].b.eta) ? 'at or past its expected end' : 'running with no end given'}`]
-        : ['Now', v.shown.length ? 'No booking with an end ahead' : 'No live bookings left'];
+    // A session of the model that runs with no booking has the card all the same, so the rig is not called free.
+    const loose = models.loose.length > 0;
+    const title = (b) => (b.m ? b.m.kind : b.job);
+    const says = on.length === 1 && on[0].b.m && !on[0].b.m.over ? L.modelSays(on[0].b.m, clock) : null;
+    const nowOn = !on.length ? [loose ? 'Not known' : 'Free', [loose ? 'The model runs with no booking' : v.shown.length ? 'Next: ' + title(v.shown[0]) : 'Nothing booked', ...at]]
+      : on.length === 1 ? [title(on[0].b), [L.pname(on[0].b.project) + on[0].seen, says && [says.word, says.line].filter(Boolean).join('. ')].filter(Boolean)]
+        : [`${on.length} jobs`, on.map((o) => `${title(o.b)}, ${L.pname(o.b.project)}${o.seen}`)];
+    const free = loose && !on.length ? ['Not known', 'The model runs with no booking'] : L.rigFree(v, now);
     const needs = [...v.needs.map((b) => b.job), ...ses.needs.map((s) => s.session)];
     const ro = clear($('r-readouts'));
     add(ro,
-      readout('Rig now', ...nowOn, on.some((o) => o.lost) ? 'r-stop' : dead ? 'r-off' : on.length ? 'r-ok' : ''),
+      readout('Rig now', ...nowOn, on.some((o) => o.lost) ? 'r-stop' : dead || (loose && !on.length) ? 'r-off' : on.length ? 'r-ok' : ''),
       readout('Free from', ...free, lamp('', dead)),
       readout('Needs you', String(needs.length), needs.join(', ') || 'Nothing waiting', lamp(needs.length ? 'r-need' : '', dead)));
     // The tab count is the rows of Baton and Queued, and the failures that need Gary.
@@ -878,6 +916,13 @@
       const lastSign = Math.max(jobsQuiet ? signals.sent : 0, sesQuiet ? ses.sent : 0);
       add(note, add(el('div', 'note'), el('span', 'stamp', 'Note'),
         el('p', null, `The rig last sent its alive signals ${L.dt(lastSign)}. The PC may be asleep or offline, or the sender may have stopped, so the board can't tell which ${what} are still open.`)));
+    } else if (m.quiet) {
+      add(note, add(el('div', 'note'), el('span', 'stamp', 'Note'),
+        el('p', null, `The list of the model's own sessions last came ${L.dt(m.sent)}, and it should come every 5 minutes. The bookings still come, so who has the rig is right, but not what a chat or a task is doing now.`)));
+    }
+    if (loose) {
+      add(note, add(el('div', 'note'), el('span', 'stamp', 'Note'),
+        el('p', null, `${L.capital(L.countModels(models.loose))} of the model say${models.loose.length === 1 ? 's' : ''} it runs, but no job on the rig has started for it. That should not happen, since each books the rig first.`)));
     }
 
     // One small line for each worker with nothing in hand, or whose looks have stopped.
@@ -893,59 +938,19 @@
     const focused = document.activeElement && document.activeElement.id === 'r-done-sum';
     clear(box);
     if (rigData) {
-      const tbl = rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive, quiet, dead, known });
+      const tbl = rigTable(rows, idle, { shown: v.shown, clashes: v.clashes, now, alive, quiet, dead, known, loose });
       add(box, tbl,
         el('p', 'fresh', 'Last seen alive means the job or session was open then, not that it is getting anywhere. Unknown means it sends no signal, not that it has stopped.'));
       const key = [tbl.querySelector('.b-steps') ? 'In a bar of steps, the framed one is the step last named, taken as still in work.' : '', tbl.querySelector('.b-time') ? 'A striped bar is booked time, not work done.' : ''].filter(Boolean).join(' ');
       if (key) add(box, el('p', 'fresh', key));
+      const words = [L.openText(models, m.dead), m.unread ? `${m.unread} session file${m.unread === 1 ? '' : 's'} of the model could not be read, so a chat or a task may show as a bare job.` : ''].filter(Boolean).join(' ');
+      if (words) box.insertBefore(el('p', 'fresh', words), tbl.nextSibling);
       if (focused && $('r-done-sum')) $('r-done-sum').focus();
     } else add(box, el('p', 'empty', 'Loading.'));
+    drawRails(m);
   }
 
-  // ---------- LLM tab ----------
-  // The local model's own sessions (Gary, 01/01/27), for a quick look: what
-  // runs, since and until when, and how it ended. Its figures are in Local LLM's own page, and what a
-  // session is about never comes here. One table in three sections like the Rig tab's: running on
-  // the green screen, then what is open but not running, then the ended ones, folded.
-  const MODEL_COLUMNS = ['Session', 'From', 'Started', 'Until or ended', 'Status', 'Last seen alive'];
-  let endedOpen = false;
-  function modelRow(s, clock, dead) {
-    const small = (words) => el('small', null, words);
-    const began = timeCell('Started', s.start), ended = s.over ? timeCell('Ended', s.end) : timeCell('Until', s.until);
-    const ran = (to) => L.dur(Math.max(0, to - s.start));
-    if (!Number.isFinite(s.start)) add(began, el('span', 'muted', s.status === 'queued' ? 'Not yet' : 'Not given'));
-    else if (!s.over) add(began, el('small', 'ran', `${ran(clock)} ago`));
-    if (s.over && !Number.isFinite(s.end)) add(ended, el('span', 'muted', 'Not given'));
-    else if (s.over && Number.isFinite(s.start)) add(ended, el('small', 'ran', `after ${ran(s.end)}`));
-    // The expected end is no promise, and with no fresh list nobody can say whether it was kept.
-    if (Number.isFinite(s.until)) add(ended, el('small', 'ran', dead || s.sign === 'lost' ? 'expected when last seen' : s.until > clock ? `expected, in ${L.dur(s.until - clock)}` : `expected, ${L.dur(clock - s.until)} over`));
-    const chip = s.how === 'error' ? 'failed' : s.over || s.status === 'idle' ? 'done' : s.status === 'running' ? 'running' : 'booked';
-    const st = cell('Status', el('span', 'st s-' + chip, s.word), s.status === 'idle' && small('Open, not in use'), s.over && !s.how && small('How was not given'), s.progress && small(s.progress));
-    const words = (td) => { td.className = 'words'; return td; };
-    return add(el('tr'),
-      words(cell('Session', el('span', 'job', s.kind), small([s.id, s.model].filter(Boolean).join(', ')))),
-      words(cell('From', document.createTextNode(s.device || s.who), s.device && s.who && s.who !== s.device && small(s.who))),
-      began, ended, words(st),
-      s.sign ? aliveCell({ kind: s.sign, ts: s.ts, silent: 'Not known now' }, clock) : cell('Last seen'));
-  }
-  function modelTable(v, clock) {
-    const { section, says, fold } = tableParts(MODEL_COLUMNS.length);
-    const running = section('m-running', 'Running', v.has ? L.llmRunningText(v) : 'not known');
-    if (v.dead) running.className = 'off';
-    if (!v.running.length) says(running, !v.has ? 'No list from the rig yet.' : v.quiet ? 'Nothing was running when the list last came.' : 'Nothing is running now.');
-    v.running.forEach((s) => add(running, modelRow(s, clock, v.dead)));
-    const tbl = add(el('table', 'stack'), add(el('thead'), add(el('tr'), ...MODEL_COLUMNS.map((h) => el('th', null, h)))), running);
-    if (!v.has) return tbl;
-    const open = section('m-open', 'Waiting or idle', L.llmOpenText(v.open) || 'none');
-    if (!v.open.length) says(open, v.quiet ? 'None was open when the list last came.' : 'No other session is open.');
-    v.open.forEach((s) => add(open, modelRow(s, clock, v.dead)));
-    add(tbl, open);
-    if (!v.ended.length && !v.more) return tbl;
-    const [head, done] = fold('m-ended', 'Ended', `${v.ended.length}${v.errors ? `, ${v.errors} with an error` : ''}`, null, endedOpen, (o) => { endedOpen = o; });
-    v.ended.forEach((s) => add(done, modelRow(s, clock, v.dead)));
-    if (v.more) says(done, `${v.more} more not shown, since the list is full.`);
-    return add(tbl, head, done);
-  }
+  // ---------- the model's rails, at the foot of the Rig tab ----------
   // Is this browser the rig's own? No page can tell by itself: his laptop is a Windows computer too. So
   // he says it once, with a button that only Windows browsers show, and it is kept in this browser only.
   // Nothing secret hangs on it.
@@ -954,8 +959,8 @@
   function markRig(yes) {
     try { if (yes) window.localStorage.setItem(RIG_MARK, 'yes'); else window.localStorage.removeItem(RIG_MARK); } catch (e) { /* not kept: it asks again */ }
     if (modelData) delete modelData.rails;
-    drawModel();
-    const to = $(yes ? 'm-rig-no' : 'm-rig-yes');
+    drawRig();
+    const to = $(yes ? 'r-rig-no' : 'r-rig-yes');
     if (to) to.focus();
     const read = () => (busy ? setTimeout(read, 300) : load());
     if (yes) read();
@@ -983,12 +988,12 @@
     return add(tbl, add(el('thead'), add(el('tr'), el('th', null, 'Rail'), el('th', null, 'State'))), body);
   }
   function drawRails(v) {
-    const box = clear($('m-rails'));
+    const box = clear($('r-rails'));
     if (!modelData || !L.onWindows(navigator.userAgent)) return;
     const line = (words, ...more) => add(box, add(el('p', 'fresh', words), ...more));
-    if (!onRig()) { line('The rails show on the rig only. ', rigButton('m-rig-yes', 'This is the rig', true)); return; }
-    add(box, el('h2', 'y-h', 'Rails'));
-    const last = () => line('This browser is marked as the rig. ', rigButton('m-rig-no', 'Not the rig', false));
+    if (!onRig()) { line('The rails show on the rig only. ', rigButton('r-rig-yes', 'This is the rig', true)); return; }
+    add(box, el('h2', 'y-h', "The model's rails"));
+    const last = () => line('This browser is marked as the rig. ', rigButton('r-rig-no', 'Not the rig', false));
     if (!('rails' in modelData)) { line(cut.llm ? 'Could not be read just now.' : 'Loading.'); last(); return; }
     const m = L.llmRails(modelData, v);
     if (m.state === 'never') { line("The rig sends no rails now, so the board can't tell which are on."); last(); return; }
@@ -999,46 +1004,6 @@
     if (m.always && m.state === 'known') line(`Always on: ${m.always.replace(/^always on:? */i, '')}`);
     if (m.other) line(`The rig names ${m.other} more that this board doesn't know yet.`);
     last();
-  }
-  function drawModel() {
-    const now = Date.now();
-    const v = L.llmView(modelData, modelAt, now, cut.llm);
-    const clock = v.readAt + (Number.isFinite(modelAt) ? now - modelAt : 0);
-    const on = v.running.filter((s) => s.sign !== 'lost'), off = lamp('', v.dead);
-    const place = (s) => [s.id, s.device].filter(Boolean).join(', ');
-    const until = on.length === 1 && on[0].until > clock ? `until about ${L.hrs(on[0].until, now)}` : '';
-    const rig = L.cardNow(rigData, rigAt, now, cut.rig, v.dead ? 0 : on.length);
-    const first = !v.has ? ['No reading', 'No list yet', off] : v.quiet ? ['Not known', `List last came ${L.hrs(v.sent, now)}`, off]
-      : v.lost ? [on.length ? `${on.length} running` : 'Not known', `${v.lost} with no sign of life`, 'r-stop']
-        : [on.length === 1 ? on[0].kind : on.length ? `${on.length} sessions` : 'None', on.length ? [...on.map(place), until].filter(Boolean) : 'No session running', v.dead ? off : on.length ? 'r-ok' : ''];
-    add(clear($('m-readouts')),
-      readout('The rig', rig.word, rig.text, { ok: 'r-ok', stop: 'r-stop', off: 'r-off' }[rig.tone] || ''),
-      readout('Running now', ...first),
-      readout('Waiting or idle', v.has ? String(v.open.length) : 'No reading', v.has ? L.llmOpenText(v.open) || 'No other open' : 'No list yet', off),
-      readout('Last ended', !v.has ? 'No reading' : v.last ? v.last.word : 'None', !v.has ? 'No list yet' : v.last ? `${v.last.kind}${Number.isFinite(v.last.end) ? `, ${L.hrs(v.last.end, now)}` : ''}` : 'None on the list', off));
-    const n = v.running.length + v.open.length;
-    setCount('count-llm', n, `${n} open session${n === 1 ? '' : 's'} of the local model`, false);
-    $('count-llm').hidden = !n;
-
-    const fresh = clear($('m-fresh'));
-    if (v.has) fresh.append(`Rig sent this list ${L.dt(v.sent)}. `);
-    if (Number.isFinite(modelAt)) fresh.append(`Checked ${L.hstr(modelAt)} hrs.`);
-    add(fresh, refreshButton());
-
-    const box = clear($('m-note'));
-    const note = (stamp, words) => add(box, add(el('div', 'note'), el('span', 'stamp', stamp), el('p', null, words)));
-    if (modelData && !v.has) note('Nothing here yet', "The rig has not sent this list yet, so the board can't tell what the model itself is doing. It comes with UI-6 of Local LLM's page, which writes a file for each session. Whether the rig is free goes by the bookings, not by this list.");
-    else if (v.quiet) note('List stopped', `This list last came ${L.dt(v.sent)}, and it should come every 5 minutes. The PC may be asleep or offline, or only this list has stopped, so the board can't tell what the model is doing now.`);
-    if (v.unread) note('Not read', `${v.unread} file${v.unread === 1 ? '' : 's'} could not be read at the last send. A session may be missing here, or something here may show an old state.`);
-    drawRails(v);
-
-    const table = $('m-table');
-    const focused = document.activeElement && document.activeElement.id === 'm-ended-sum';
-    clear(table);
-    if (!modelData) { if (!cut.llm) add(table, el('p', 'empty', 'Loading.')); return; }
-    add(table, modelTable(v, clock));
-    if (v.has) add(table, el('p', 'fresh', "Last seen alive means the session was open then, not that it is getting anywhere. Tokens, speed and the rest are in Local LLM's own page."));
-    if (focused && $('m-ended-sum')) $('m-ended-sum').focus();
   }
 
   // ---------- News tab ----------
@@ -1251,15 +1216,14 @@
         appsAt = Date.now(); showErr('a-err', '');
       }
       else showErr('a-err', `Could not read the list of apps.${Number.isFinite(appsAt) ? ` Showing what was read at ${L.hstr(appsAt)} hrs.` : ''}`);
-      if (m.status === 'fulfilled') { modelData = m.value || {}; modelAt = Date.now(); showErr('m-err', ''); }
-      else showErr('m-err', `Could not read the model's sessions.${Number.isFinite(modelAt) ? ` Showing what was read at ${L.hstr(modelAt)} hrs.` : ''}`);
+      if (m.status === 'fulfilled') { modelData = m.value || {}; modelAt = Date.now(); showErr('r-merr', ''); }
+      else showErr('r-merr', `Could not read the model's own sessions.${Number.isFinite(modelAt) ? ` Showing what was read at ${L.hstr(modelAt)} hrs.` : ''}`);
       // The relay's tables belong to another app: a fault there shows on its own tab and never signs anyone out.
       if (y.status === 'fulfilled') { relayData = y.value || {}; relayAt = Date.now(); showErr('y-err', ''); }
       else showErr('y-err', `Could not read the relay.${Number.isFinite(relayAt) ? ` Showing what was read at ${L.hstr(relayAt)} hrs.` : ''}`);
       drawApps();
       drawProgress();
       drawRig();
-      drawModel();
       drawNews();
       drawRelay();
     } finally {
@@ -1275,7 +1239,7 @@
   // ---------- tabs ----------
   // The app opens on Apps, since its icon is the way in to all the others (Gary, 29/12/26). The tab
   // in use is kept for this window only, so a reload stays on it and a fresh start does not.
-  const TABS = ['apps', 'progress', 'rig', 'llm', 'news', 'relay'];
+  const TABS = ['apps', 'progress', 'rig', 'news', 'relay'];
   function pick(name, focus) {
     TABS.forEach((t) => {
       const on = t === name;
@@ -1330,12 +1294,11 @@
     $('signout').hidden = false;
     $('who').textContent = me && me.name ? `Signed in as ${me.name}` : 'Signed in';
     let tab = 'apps';
-    try { const s = sessionStorage.getItem('sb-tab'); if (TABS.includes(s)) tab = s; } catch (e) { /* private mode */ }
+    try { const was = sessionStorage.getItem('sb-tab'), s = was === 'llm' ? 'rig' : was; if (TABS.includes(s)) tab = s; } catch (e) { /* private mode */ }
     pick(tab);
     drawApps();
     drawProgress();
     drawRig();
-    drawModel();
     drawNews();
     drawRelay();
     await load();

@@ -166,9 +166,9 @@ test('two jobs at once: both are on the rig, on-time ones first, and it is free 
 
 test('free in for running and stale jobs', () => {
   const v = L.rigView(RIG, NOW);
-  const by = Object.fromEntries(v.list.map((b) => [b.job, L.freeIn(b, NOW)]));
+  const by = Object.fromEntries(v.list.map((b) => [b.job, L.freeIn(b, NOW).filter(Boolean).join(', ')]));
   assert.equal(by['gate-rerun'], '3 h');
-  assert.equal(by.lost, '2 h past end');
+  assert.equal(by.lost, 'Not known, 2 h late');
   assert.equal(by['chest-b02'], '');
 });
 
@@ -268,9 +268,16 @@ test('bar: steps, booked time, and where each one stops', () => {
   assert.equal(say({}), '12 min of the 18 min booked | Time, not work done');
   // whole minutes that have passed, never one ahead
   assert.match(say({ clock: at(5.9) }), /^17 min of the 18 min/);
-  assert.match(say({ clock: at(6.5) }), /^At the end of the 18 min/);
-  assert.match(say({ clock: at(34) }), /^28 min over the 18 min/);
+  assert.match(say({ clock: at(6.5) }), /^Running 18 min \| 18 min was booked\. Time, not work done$/);
+  assert.match(say({ clock: at(34) }), /^Running 46 min, 28 min late \| 18 min was booked\. Time, not work done$/);
+  // his case of 01/01/27: started 2129, booked to 2229, read at 2253
+  const his = { start: at(-83.5), end: at(-23.5) };
+  assert.equal(say(his), 'Running 1 h 23 min, 23 min late | 1 h was booked. Time, not work done');
+  assert.deepEqual(L.freeIn({ status: 'running', eta: at(-23.5) }, NOW), ['Not known', '23 min late']);
+  assert.doesNotMatch(say(his) + say({ ...his, dead: true }), /\bover\b/);
+  assert.match(say({ ...his, dead: true }), /^Ran 1 h 22 min, 22 min late \| 1 h was booked\. Time up to \d{4} hrs/);
   assert.equal(bar({ clock: at(-13) }).used, 0);
+  assert.deepEqual([59e3, 60e3, 119e3].map(L.lateBy), ['', '1 min late', '1 min late']);
   // no sign of life, or the rig quiet: stops at the job's last sign, whatever the clock says
   for (const kind of ['lost', 'quiet']) assert.equal(say({ kind, clock: at(40) }), `9 min of the 18 min booked | Time up to ${hrs(-3)}, not work done`);
   assert.equal(say({ kind: 'lost', progress: '4 of 4' }), `4 of 4 | The job's own count, last known ${hrs(-3)}`);
@@ -442,7 +449,7 @@ test('what is running is counted once, and lost ones apart', () => {
   assert.equal(words(run('chest'), [ses('RB-1', 'running')]), '1 job and 1 session running');
   // no sign of life is never counted as running
   assert.equal(words(run('chest'), [ses('RB-1', 'running', { ts: iso(-1) })], 'chest'), '0 running, 2 with no sign of life');
-  assert.equal(words(run('chest', { eta_end: iso(-1.5) }), []), '0 running, 1 past its end');
+  assert.equal(words(run('chest', { eta_end: iso(-1.5) }), []), '0 running, 1 more than 1 h late');
   // the rig has stopped sending: what was open is said, never that it runs
   const n = rows(run('chest'), []).running;
   assert.equal(L.runningText(n, true), 'not known, 1 job open when the rig last sent');
@@ -468,7 +475,7 @@ test('one row per running job: a session follows the job it names', () => {
   // one that needs Gary goes with it and is not counted as waiting twice
   assert.deepEqual(see(run('chest'), [ses('A', 'needs_gary', 'localllm/chest')]), [['chest + A'], [], '1 job running', 0]);
   // a job past its end is still in the baton, and so is its session
-  assert.deepEqual(see(run('chest', { eta_end: iso(-1.5) }), [ses('A', 'running', 'localllm/chest')]), [['chest + A'], [], '0 running, 1 past its end', 0]);
+  assert.deepEqual(see(run('chest', { eta_end: iso(-1.5) }), [ses('A', 'running', 'localllm/chest')]), [['chest + A'], [], '0 running, 1 more than 1 h late', 0]);
   // the job is only booked: the session waits, though it calls itself running
   assert.deepEqual(see(book('chest', 1), [ses('A', 'running', 'localllm/chest'), ses('B', 'running', '')]), [['B'], ['chest', 'A held'], '1 session running', 1]);
   // the job is over and the line still names it: its own row again, by its state
@@ -652,7 +659,7 @@ test('Apps: who has the card, by the Rig tab\'s rules', () => {
   // a job that only keeps the processor busy does not have the card; one that lists nothing has it all
   assert.deepEqual(rigTile(rigOf([['a', ['heavy'], -1, 2], ['b', ['gpu'], 1, 3, false]])), [`The rig's card is free. Next: b (World Sim), planned for ${at(1)}.`, 'Card free', 'ok']);
   assert.equal(rigTile(rigOf([['a', [], -1, 2]]))[1], 'Card in use');
-  assert.equal(rigTile(rigOf([['a', ['gpu'], -3, -0.5]]))[0], "a (World Sim) has the rig's card. When it ends is not known: it is at or past its expected end.");
+  assert.equal(rigTile(rigOf([['a', ['gpu'], -3, -0.5]]))[0], "a (World Sim) has the rig's card. When it ends is not known: it is at its expected end or late.");
   assert.equal(rigTile(rigOf([['a', ['gpu'], -3, null]]))[0], "a (World Sim) has the rig's card. When it ends is not known: no end was given.");
   const lost = rigOf([['a', ['gpu'], -3, 2]]);
   lost.alive = [{ project: 'worldsim', job: 'a', state: 'running', ts: iso(-1) }];
@@ -923,28 +930,115 @@ test('Apps sections: a name that can\'t be used is refused in plain words', () =
   assert.equal(L.nameTrouble(twelve, 3, 'Another name'), '');
 });
 
-test("the model's sessions: order, what counts as running, and the 12 minutes for idle ones too", () => {
-  const at = (min) => new Date(NOW + min * L.MIN).toISOString();
-  const s = (id, status, seen, over) => ({ id, kind: 'task', status, who: 'Gary', start: at(-60), last_seen: at(seen), ...over });
-  const view = (sessions, sent = -1, cut) => L.llmView({ now: at(0), writer: { sent_at: sent === null ? null : at(sent), unread: 0, more: 0 }, sessions }, NOW, NOW, cut);
-  const ids = (l) => l.map((x) => x.id).join(' ');
-  const v = view([s('i', 'idle', -14), s('q', 'queued', -1), s('w', 'waiting', -2), s('dead', 'running', -13.5), s('r1', 'running', -2), s('r2', 'running', -12, { start: at(-5) }),
-    s('e1', 'ended', -50, { end: at(-50), how: 'loop' }), s('e2', 'ended', -20, { end: at(-20), how: 'error' }), s('e3', 'ended', -9, { how: 'made up' }), { id: 'x', status: 'paused' }, null, 'x']);
-  assert.equal(ids(v.running), 'r2 r1 dead');
-  assert.equal(ids(v.open), 'w q i');
-  assert.equal(ids(v.ended), 'e2 e1 e3'); // the one with no end goes by its start
-  assert.deepEqual([...v.running, ...v.open].map((x) => x.sign), ['fresh', 'fresh', 'lost', 'fresh', 'fresh', 'lost']);
-  assert.ok(v.ended.every((x) => x.sign === ''));
-  assert.deepEqual([v.lost, v.errors, v.dead, v.quiet, v.last.word], [1, 1, false, false, 'Error']);
-  assert.deepEqual(v.ended.map((x) => x.word), ['Error', 'Stuck in a loop', 'Ended']);
-  assert.equal(L.llmRunningText(v), '2 running, 1 with no sign of life');
-  assert.equal(L.llmOpenText(v.open), '1 waiting, 1 queued, 1 idle');
+// ---- the model's own sessions in the Rig tab: made-up names only
+const mAt = (min) => new Date(NOW + min * L.MIN).toISOString();
+const mSes = (id, status, over) => ({ id, job: id, kind: 'task', status, who: 'Gary', start: mAt(-60), last_seen: mAt(-1), ...over });
+const mView = (sessions, sent = -1, cut) => L.llmView({ now: mAt(0), writer: { sent_at: sent === null ? null : mAt(sent), unread: 0, more: 0 }, sessions }, NOW, NOW, cut);
+// one booking: from a to b, ended at end if given, only claimed if a is ahead
+const mJob = (job, a, b, end, over = {}) => { const x = { project: 'localllm', job, holds: ['gpu', '8080'], ...over };
+  return [{ ...x, event: 'claim', ts: mAt(Math.min(a, 0) - 5), planned_start: mAt(a), eta_end: mAt(b) }, ...(a <= 0 ? [{ ...x, event: 'start', ts: mAt(a) }] : []), ...(end !== undefined ? [{ ...x, event: over.ev || 'end', ts: mAt(end), rc: over.rc || 0 }] : [])]; };
+const mJoin = (lines, sessions, sent, cut) => { const v = L.rigView(lines, NOW), m = mView(sessions, sent, cut), j = L.joinModels(v, m); return { v, m, j, of: (name) => v.list.filter((b) => b.job === name).map((b) => (b.m ? b.m.id : '')) }; };
+
+test("the model's sessions: a list that never came, stopped or could not be read, and the 12 minutes", () => {
+  const v = mView([mSes('i', 'idle', { last_seen: mAt(-14) }), mSes('r', 'running', { last_seen: mAt(-12) }), mSes('e', 'ended', { end: mAt(-9), how: 'made up' }), { id: 'x', status: 'paused' }, null, 'x']);
+  assert.deepEqual(v.list.map((x) => [x.id, x.sign, x.sure, x.word]), [['r', 'fresh', true, 'Running'], ['i', 'lost', false, 'Idle'], ['e', '', false, 'Ended']]);
   // a list that stopped makes nobody dead for it, but one that was dead before stays so
-  const q = view([s('a', 'running', -32), s('b', 'running', -50)], -30);
-  assert.deepEqual([q.quiet, q.dead, q.lost, q.running.map((x) => x.sign).join()], [true, true, 1, 'quiet,lost']);
-  assert.equal(L.llmRunningText(q), 'not known, 1 open when the list last came, 1 with no sign of life');
-  assert.deepEqual([view([], null).has, view([], null).dead, view([]).has, view([]).dead, view([], -1, true).dead], [false, true, true, false, true]);
-  for (const odd of [null, undefined, {}, { sessions: 'x', writer: 3 }]) assert.deepEqual([L.llmView(odd, NaN, NOW).has, L.llmView(odd, NaN, NOW).running.length], [false, 0]);
+  const q = mView([mSes('a', 'running', { last_seen: mAt(-32) }), mSes('b', 'running', { last_seen: mAt(-50) })], -30);
+  assert.deepEqual([q.quiet, q.dead, q.list.map((x) => `${x.sign} ${x.sure}`).join()], [true, true, 'quiet false,lost false']);
+  assert.deepEqual([mView([], null).has, mView([], null).dead, mView([]).has, mView([]).dead, mView([], -1, true).dead], [false, true, true, false, true]);
+  for (const odd of [null, undefined, {}, { sessions: 'x', writer: 3 }]) assert.deepEqual([L.llmView(odd, NaN, NOW).has, L.llmView(odd, NaN, NOW).list.length], [false, 0]);
+});
+
+test("the model's sessions: each goes with the newest booking of its name, of Local LLM only", () => {
+  const two = [...mJob('a', -200, -100, -120), ...mJob('a', -30, 30), ...mJob('a', -20, 30, undefined, { project: 'worldsim' })];
+  const x = mJoin(two, [mSes('a', 'running')]);
+  assert.deepEqual(x.v.list.map((b) => [b.project, !!b.m]), [['localllm', false], ['localllm', true], ['worldsim', false]]);
+  assert.deepEqual(Object.values(x.j).flat(), []); // nothing left over
+  // two that name one booking: the one that runs has it
+  assert.deepEqual(mJoin(mJob('a', -30, 30), [mSes('z', 'idle', { job: 'a' }), mSes('r', 'running', { job: 'a' })]).of('a'), ['r']);
+  // with no list, no name or another name, a booking stays as it is
+  for (const list of [[], [mSes('a', 'running', { job: undefined })], [mSes('b', 'ended')]]) assert.deepEqual(mJoin(mJob('a', -30, 30), list).of('a'), ['']);
+});
+
+test('Baton goes by the booking alone: a session never gets in by its own word', () => {
+  const look = (lines, sessions, sent, cut) => { const { v, j } = mJoin(lines, sessions, sent, cut); const r = L.rigRows(v, L.sessionsView({}, NOW), NOW, null, j); const name = (x) => (x.b ? x.b.job : x.m.id);
+    return { baton: r.baton.map(name), queued: r.queued.map(name), waiting: r.waiting, done: r.done.map(name), failed: r.failed, open: j.open.length, gone: j.gone.length, loose: j.loose.length }; };
+  const none = { baton: [], queued: [], waiting: 0, done: [], failed: 0, open: 0, gone: 0, loose: 0 };
+  // no booking: a note for one that runs, a row for one that waits, a count for an open chat
+  assert.deepEqual(look([], [mSes('r', 'running', { start: mAt(-6) })]), { ...none, loose: 1 });
+  assert.deepEqual(look([], [mSes('w', 'waiting'), mSes('q', 'queued', { start: undefined })]), { ...none, queued: ['w', 'q'], waiting: 2 });
+  assert.deepEqual(look([], [mSes('c', 'idle', { kind: 'chat' })]), { ...none, open: 1 });
+  assert.deepEqual(look([], [mSes('c', 'idle', { last_seen: mAt(-20) }), mSes('r', 'running', { last_seen: mAt(-20) })]), { ...none, gone: 2 });
+  // the two lines come apart for a moment at a start and at an end, and that is no news
+  assert.deepEqual(look([], [mSes('r', 'running', { start: mAt(-4) })]), none);
+  assert.deepEqual(look(mJob('r', -50, 10, -4), [mSes('r', 'running')]), { ...none, done: ['r'] });
+  assert.equal(look(mJob('r', -50, 10, -6), [mSes('r', 'running')]).loose, 1);
+  // booked but not started: in the queue, whatever the session says
+  assert.deepEqual(look(mJob('r', 20, 60), [mSes('r', 'running')]), { ...none, queued: ['r'], waiting: 1, loose: 1 });
+  assert.deepEqual(look(mJob('w', 20, 60), [mSes('w', 'waiting')]), { ...none, queued: ['w'], waiting: 1 });
+  assert.deepEqual(look(mJob('c', -20, 60), [mSes('c', 'idle')]), { ...none, baton: ['c'] });
+  // a list that stopped, or a failed read, claims nothing of now
+  for (const args of [[-30], [-1, true]]) assert.equal(look([], [mSes('r', 'running')], ...args).loose, 0);
+  // ended: with its booking, an error is a failed job, and one whose booking is gone has its own row
+  assert.deepEqual(look([...mJob('a', -50, 10, -20), ...mJob('b', -90, 10, -60)], [mSes('a', 'ended', { how: 'error', end: mAt(-20) }), mSes('b', 'ended', { how: 'loop', end: mAt(-60) }), mSes('g', 'ended', { how: 'error', end: mAt(-40) })]), { ...none, done: ['a', 'g', 'b'], failed: 2 });
+  assert.equal(mJoin(mJob('a', -50, 10, -20, { ev: 'cancel' }), [mSes('a', 'ended', { how: 'error' })]).v.list[0].status, 'cancelled');
+});
+
+test('until when: a chat in use has no end, a quiet one lets go after the minutes he has set', () => {
+  const say = (over, sent) => { const r = L.modelSays(mView([mSes('a', 'running', over)], sent).list[0], NOW); return [r.word, r.line.replace(/\d{4} hrs/, 'T'), (r.until - NOW) / L.MIN]; };
+  assert.deepEqual(say({ kind: 'chat', quiet_min: 25 }), ['In use', 'Has the rig until 25 min after the last message', NaN]);
+  // he has not set it, or the sender is the old one: no number is made up
+  for (const quiet_min of [undefined, null, 0, -5, '10', 2.5]) assert.deepEqual(say({ kind: 'chat', quiet_min }), ['In use', 'Has the rig until a while after the last message', NaN]);
+  assert.deepEqual(say({ kind: 'chat', quiet_min: 90 })[1], 'Has the rig until 1 h 30 min after the last message');
+  // a job waits behind it: only then has a chat in use an end
+  assert.deepEqual(say({ kind: 'chat', until: mAt(50) }), ['In use', 'A job is waiting, hands over at T', 50]);
+  assert.deepEqual(say({ kind: 'chat', until: mAt(-1) })[1], 'A job is waiting, was due to hand over at T');
+  assert.deepEqual(say({ kind: 'chat', status: 'idle', quiet_min: 20, until: mAt(5.5) }), ['Quiet for 14 min', 'Lets go of the rig at T', 5.5]);
+  assert.deepEqual(say({ kind: 'chat', status: 'idle', quiet_min: 20, until: mAt(19.5) })[0], 'Quiet');
+  assert.deepEqual(say({ kind: 'chat', status: 'idle', until: mAt(5) })[0], 'Quiet'); // since when is not told
+  assert.deepEqual(say({ kind: 'chat', status: 'idle', quiet_min: 20 }), ['Quiet', 'Lets go of the rig 20 min after the last message', NaN]);
+  assert.deepEqual(say({ kind: 'chat', status: 'idle', until: mAt(-2) }).slice(0, 2), ['Quiet', 'Was due to let go of the rig at T']);
+  assert.deepEqual(say({ until: mAt(41) }), ['Running', 'Has the rig until about T', 41]);
+  assert.deepEqual(say({ until: mAt(-1) })[1], 'Was expected to end about T');
+  assert.deepEqual(say({}), ['Running', '', NaN]);
+  // not known now: nothing is said as if it were
+  assert.deepEqual(say({ kind: 'chat', status: 'idle', until: mAt(5), last_seen: mAt(-20) }), ['', 'Quiet when last seen, expected until T', NaN]);
+  assert.deepEqual(say({ until: mAt(5) }, -30), ['', 'Running when last seen, expected until about T', NaN]);
+});
+
+test('free from: a chat is not promised to end, and the one line on what is open without the rig', () => {
+  const free = (lines, sessions, sent) => L.rigFree(mJoin(lines, sessions, sent).v, NOW).map((x) => x.replace(/\d{4} hrs|\d\d\/\d\d\/\d\d/g, 'T'));
+  const at = (lines, sessions) => L.rigFree(mJoin(lines, sessions).v, NOW)[0];
+  const chat = (status, over) => [mSes('c', status, { kind: 'chat', ...over })], slot = mJob('c', -20, 40), next = mJob('n', 50, 90, undefined, { project: 'worldsim' });
+  assert.deepEqual(free([], []), ['Now', 'No live bookings left']);
+  assert.deepEqual(free(slot, []), ['T', 'T']); // as before, with no session
+  assert.deepEqual(free(slot, chat('running', { quiet_min: 25 })), ['Not known', "25 min after the chat's last message"]);
+  assert.deepEqual(free(slot, chat('idle', { until: mAt(6) })), ['T', 'T, if the chat stays quiet']);
+  assert.equal(at(slot, chat('idle', { until: mAt(6) })), L.hstr(NOW + 6 * L.MIN) + ' hrs');
+  assert.deepEqual(free([...slot, ...next], chat('running')), ['T', 'T, later if the chat goes on']);
+  assert.equal(at(slot, chat('running', { until: mAt(50) })), L.hstr(NOW + 50 * L.MIN) + ' hrs');
+  assert.deepEqual(free([...slot, ...next], chat('running', { until: mAt(50) })), ['T', 'T']);
+  assert.deepEqual(free(slot, chat('idle', { until: mAt(6) }), -30), ['Not known', "A while after the chat's last message"]); // no fresh word of it
+  assert.equal(at(mJob('t', -20, 40), [mSes('t', 'running', { until: mAt(25) })]), L.hstr(NOW + 25 * L.MIN) + ' hrs');
+  assert.deepEqual(free(mJob('t', -60, -10), [mSes('t', 'running')]), ['Not known', 'The task is 10 min late']);
+
+  const text = (sessions, sent) => { const { j, m } = mJoin([], sessions, sent); return L.openText(j, m.dead); };
+  const c = (id, over) => mSes(id, 'idle', { kind: 'chat', ...over });
+  assert.equal(text([]), '');
+  assert.equal(text([c('a')]), "1 chat of the model is open and doesn't hold the rig.");
+  assert.equal(text([c('a'), c('b'), mSes('t', 'idle')]), "2 chats and 1 task of the model are open and don't hold the rig.");
+  assert.equal(text([c('a', { last_seen: mAt(-31) })], -30), '1 chat of the model was open without the rig when last seen.');
+  assert.equal(text([c('a', { last_seen: mAt(-20) })]), '1 chat of the model never closed and gives no sign of life.');
+});
+
+test('last seen alive: one fresh sign of the two is enough', () => {
+  const s = mView([mSes('a', 'running', { progress: '3 of 9 steps' })]).list[0], old = { ...s, sign: 'lost', ts: NOW - 40 * L.MIN };
+  assert.deepEqual(L.aliveWith({ kind: 'unknown' }, s), { kind: 'fresh', ts: s.ts, queued: undefined, progress: '3 of 9 steps' });
+  assert.equal(L.aliveWith({ kind: 'lost', ts: NOW - 30 * L.MIN }, s).kind, 'fresh');
+  const job = { kind: 'fresh', ts: NOW - 3 * L.MIN, progress: 'step x', queued: false };
+  assert.deepEqual(L.aliveWith(job, old), job);
+  assert.equal(L.aliveWith(job, s).ts, s.ts); // the later of two fresh ones
+  for (const none of [undefined, mView([mSes('a', 'ended')]).list[0]]) assert.equal(L.aliveWith(job, none), job);
 });
 
 test("the model's rails: on and off only while they are known, and nothing missing is hidden", () => {
@@ -960,29 +1054,4 @@ test("the model's rails: on and off only while they are known, and nothing missi
   assert.deepEqual([look({ written: at(-13), limits: list }), look({ written: at(-31), limits: list }, -30), look({ written: at(-1), limits: list }, -1, true)].map((x) => x.state), ['old', 'old', 'old']);
   for (const odd of [null, undefined, {}, 'x', { written: 'x', limits: list }, { limits: list }]) assert.equal(look(odd).state, 'never');
   assert.equal(L.llmRails({ rails: { written: at(-1), limits: list } }, L.llmView(null, NOW, NOW)).state, 'never');
-});
-
-test('is the rig free: every project\'s booking counts, and a silent rig is never free', () => {
-  const at = (min) => new Date(NOW + min * L.MIN).toISOString();
-  const run = (project, job, holds, end = 60) => [{ project, job, event: 'claim', ts: at(-40), planned_start: at(-30), eta_end: at(end), holds }, { project, job, event: 'start', ts: at(-30) }];
-  const look = (lines, over = {}) => L.cardNow({ now: at(0), lines, alive: [], sessions: [], writer: { pushed_at: at(over.sent ?? -1), alive_at: at(over.sent ?? -1), sessions_at: at(over.sent ?? -1) }, ...over.data }, NOW, NOW, over.cut, over.model || 0);
-  const free = look([]);
-  assert.deepEqual(free, { word: 'Free', text: 'Nothing is running on it.', tone: 'ok' });
-  const ws = look(run('worldsim', 'sample-gate', ['gpu', '8080']));
-  assert.deepEqual([ws.word, ws.tone], ['In use', '']);
-  assert.match(ws.text, /^sample-gate \(World Sim\) has the rig's card until about \d{4} hrs\.$|^sample-gate \(World Sim\) has the rig's card until about /);
-  assert.equal(look(run('localllm', 'sample', [])).word, 'In use'); // holds nothing named: holds it all
-  const heavy = look(run('worldsim', 'sample-verify', ['heavy']));
-  assert.deepEqual([heavy.word, heavy.text, heavy.tone], ['Card free', 'sample-verify (World Sim) runs without the card.', 'ok']);
-  const next = look([{ project: 'localllm', job: 'later', event: 'claim', ts: at(-5), planned_start: at(1), eta_end: at(60), holds: ['gpu'] }]);
-  assert.match(next.text, /^Nothing is running on it\. Next: later \(Local LLM\), planned for /);
-  // one of the model's sessions runs and nobody booked: the bookings don't tell it all
-  assert.deepEqual([look([], { model: 1 }).word, look(run('localllm', 'chat', ['gpu']), { model: 1 }).word], ['Not known', 'In use']);
-  // past its end it may still run, so it is not free
-  assert.match(look(run('worldsim', 'long', ['gpu'], -20)).text, /When it ends is not known/);
-  for (const v of [look([], { sent: -45 }), look([], { cut: true }), look(run('worldsim', 'x', ['gpu']), { sent: -45 }), L.cardNow(null, NaN, NOW, true, 0), L.cardNow(null, NaN, NOW, false, 0), L.cardNow({}, NOW, NOW, false, 0)]) {
-    assert.equal(v.tone, 'off');
-    assert.match(v.word, /^(Not known|No reading)$/);
-    assert.doesNotMatch(v.text, /not known now/i);
-  }
 });

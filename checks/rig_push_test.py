@@ -708,6 +708,19 @@ class Model(unittest.TestCase):
         self.assertIn('not there yet', out.getvalue())
         self.assertEqual((self.sent, self.log_lines()), ([], []))
 
+    def test_the_booking_name_goes_along_only_if_it_is_one(self):
+        self.assertEqual(rm.clean(self.session(job='ui-chat-000000-000000'), self.now)['job'], 'ui-chat-000000-000000')
+        for bad in ('', 'two words', 'E:\\notes', 'a/b', '-x', 'x' * 61, 7, None, ['x']):
+            self.assertNotIn('job', rm.clean(self.session(job=bad), self.now), bad)
+        self.assertNotIn('job', rm.clean(self.session(), self.now))
+
+    def test_the_quiet_minutes_go_along_for_an_open_chat_only(self):
+        self.assertEqual(rm.clean(self.session(quiet_min=25), self.now)['quiet_min'], 25)
+        for bad in (0, -1, 1441, 2.5, '10', True, None):
+            self.assertNotIn('quiet_min', rm.clean(self.session(quiet_min=bad), self.now), bad)
+        for over in ({'kind': 'task'}, {'status': 'ended'}):
+            self.assertNotIn('quiet_min', rm.clean(self.session(quiet_min=10, **over), self.now))
+
     def test_an_empty_folder_is_sent_every_5_minutes(self):
         self.run_once()
         self.run_once()

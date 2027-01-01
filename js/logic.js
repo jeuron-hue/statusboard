@@ -44,15 +44,16 @@
 // while the fourth still runs. One with no count shows the booked time it has used, which says nothing
 // of the work. Neither is ever full while the job is open. With no fresh sign the bar stops. See barOf.
 // Model rules (01/01/27, format settled with Local LLM 25/12/26 and 01/01/27): the local model's own
-// sessions, on the LLM tab and never on the Rig tab: they are no bookings and no Claude sessions. Every
-// open one signs, idle ones too, so the 12 minute rule holds for all of them. Running has only what says
-// it is running. An ended one says how in its own word, and only an error is called trouble, since a
-// time limit or a full context may be the normal end of a chat. A list that never came, one that no
-// longer comes and one that came empty are three things, and only the last means no session. See llmView.
+// sessions. Each books the rig like any other job and names that booking, so a chat or a task is one row
+// of the Rig tab (Gary: "U can combine them"), and its place there goes by the booking alone: a session
+// never gets into Baton by its own word. See joinModels and modelSays. Every open one signs, idle ones
+// too, so the 12 minute rule holds for all of them. A chat has no fixed end: it keeps the rig until some
+// minutes after the last message, which only Local LLM's page sets and sees to. An ended one says how in its own
+// word, and an error is a failure like a job's exit code. With no list, an old one or a failed read the
+// bookings stand as they are. See llmView.
 // Its rails (same day) are on or off, and only a browser marked as the rig's own shows them. On and off
 // are said only while Local LLM's page keeps writing them; after 12 minutes without, each reads "Not
-// known", never on. See llmRails. Whether the rig is free goes by every booking, never by this list
-// alone. See cardNow.
+// known", never on. See llmRails.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -261,10 +262,14 @@
     return out;
   }
   const waitsOnGary = (b) => live(b.status) && ((b.needs === 'approve' && !Number.isFinite(b.approved)) || (b.needs === 'start' && !b.started));
+  // "23 min late", in whole minutes that have passed, or '' in the first one. The one word for what runs past
+  // its expected end, never "over": Gary read "23 min over the 1 h booked" as 23 minutes used, and "Free in
+  // 23 min over" as free in 23 minutes (01/01/27).
+  const lateBy = (ms) => (ms >= MIN ? `${dur(Math.floor(ms / MIN) * MIN)} late` : '');
+  // When a job on the rig lets it go, as [word, small text]. Past its expected end there is no figure to give.
   function freeIn(b, now) {
-    if (b.status === 'running' && Number.isFinite(b.eta)) return b.eta >= now ? dur(b.eta - now) : `${dur(now - b.eta)} over`;
-    if (b.status === 'stale' && Number.isFinite(b.eta)) return `${dur(now - b.eta)} past end`;
-    return '';
+    if (!(b.status === 'running' || b.status === 'stale') || !Number.isFinite(b.eta)) return ['', ''];
+    return b.eta >= now ? [dur(b.eta - now), ''] : ['Not known', lateBy(now - b.eta)];
   }
   function rigView(lines, now) {
     const list = bookings(lines);
@@ -306,6 +311,14 @@
     const s = set.jobs.get(`${b.project}|${b.job}`);
     if (!s || !Number.isFinite(set.sent) || s.ts < b.claimTs - MIN) return { kind: 'unknown' };
     return { kind: signKind(s.ts, set), ts: s.ts, progress: s.progress, queued: s.waiting && b.status === 'booked' };
+  }
+  // A booking and the model's session in it each give a sign, and one fresh sign is enough: the better one
+  // counts, or the later of two alike.
+  const SIGN = ['unknown', 'lost', 'quiet', 'fresh'];
+  function aliveWith(a, s) {
+    if (!s || !s.sign) return a;
+    const d = SIGN.indexOf(s.sign) - SIGN.indexOf(a.kind), mine = d > 0 || (!d && s.ts > a.ts);
+    return { ...(mine ? { kind: s.sign, ts: s.ts } : a), queued: a.queued, progress: a.progress || s.progress };
   }
   // Claude sessions as board_rig returns them, at the moment they were read by the server's clock.
   // open: still going or waiting, those that need Gary first, then those with no sign of life.
@@ -390,7 +403,9 @@
   // running counts the rows of the baton section. isLost says whether a booking has gone without a
   // sign of life.
   const waitsForJob = (s, b) => s.waitsFor === `${b.project}/${b.job}` || (s.waitsFor === b.job && s.project === b.project);
-  function rigRows(v, ses, now, isLost) {
+  // models is joinModels' answer: its rows are { m: session of the model }.
+  function rigRows(v, ses, now, isLost, models) {
+    const own = models || { waiting: [], ended: [] };
     const rest = new Set(ses.open);
     const baton = [], queued = [];
     const was = (s) => ['queued', 'running', 'waiting_job'].includes(s.state) && s.waitsFor
@@ -424,17 +439,18 @@
     });
     [...rest].filter((s) => s.state === 'queued').forEach((s) => { const rows = []; take(rows, [s]); next.push({ at: num(s.startBy, now), since: num(s.since, s.ts), rows }); });
     next.sort((x, y) => (x.at === y.at ? (x.since || 0) - (y.since || 0) : x.at < y.at ? -1 : 1)).forEach((n) => queued.push(...n.rows));
-    const waiting = asks + next.length + rest.size;
+    const waiting = asks + next.length + rest.size + own.waiting.length;
     take(queued, [...rest]);
+    queued.push(...own.waiting);
 
     const lostJobs = isLost ? jobs.filter(isLost).length : 0;
     const lostAlone = alone.filter((s) => s.kind === 'lost').length;
-    const endOf = (r) => { const e = r.b ? actualEnd(r.b) : Number.isFinite(r.s.ended) ? r.s.ended : r.s.ts; return Number.isFinite(e) ? e : 0; };
+    const endOf = (r) => { const x = r.m || r.s, e = r.b ? actualEnd(r.b) : [x.end, x.ended, x.ts].find(Number.isFinite); return Number.isFinite(e) ? e : 0; };
     const byEnd = (list) => list.sort((a, b) => endOf(b) - endOf(a));
-    const done = [...byEnd(needFailed.map((s) => ({ s }))), ...byEnd([...v.finished.map((b) => ({ b })), ...ses.ended.map((s) => ({ s }))])];
+    const done = [...byEnd(needFailed.map((s) => ({ s }))), ...byEnd([...v.finished.map((b) => ({ b })), ...ses.ended.map((s) => ({ s })), ...own.ended])];
     return {
       baton, queued, waiting, done, needs: needFailed.length,
-      failed: done.filter((r) => (r.b ? r.b.status : r.s.state) === 'failed').length,
+      failed: done.filter((r) => (r.b ? r.b.status === 'failed' : r.m ? r.m.how === 'error' : r.s.state === 'failed')).length,
       running: { jobs: jobs.length - lostJobs, sessions: alone.length - lostAlone, lost: lostJobs + lostAlone, stale: stale.length },
       alone: alone.filter((s) => s.kind !== 'lost'),
     };
@@ -472,8 +488,9 @@
   function barWords(bar, progress, who, now) {
     const min = (ms) => dur(Math.floor(ms / MIN) * MIN), off = Number.isFinite(bar.at);
     if (bar.kind === 'steps') return [progress, `The ${who}'s own count${off ? `, last known ${hrs(bar.at, now)}` : Number.isFinite(bar.wrote) ? `, written ${hrs(bar.wrote, now)}` : bar.left ? '' : ', and it has not ended'}`];
-    return [!bar.past ? `${min(bar.used)} of the ${dur(bar.slot)} booked` : bar.over < MIN ? `At the end of the ${dur(bar.slot)} booked` : `${min(bar.over)} over the ${dur(bar.slot)} booked`,
-      off ? `Time up to ${hrs(bar.at, now)}, not work done` : 'Time, not work done'];
+    const note = off ? `Time up to ${hrs(bar.at, now)}, not work done` : 'Time, not work done';
+    if (!bar.past) return [`${min(bar.used)} of the ${dur(bar.slot)} booked`, note];
+    return [[`${off ? 'Ran' : 'Running'} ${min(bar.used + bar.over)}`, lateBy(bar.over)].filter(Boolean).join(', '), `${dur(bar.slot)} was booked. ${note}`];
   }
   // The baton section's count in words, such as "1 job and 1 session running". When the rig has
   // stopped sending nobody can tell, so it says what was open at the last send instead.
@@ -481,14 +498,14 @@
     const many = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
     const on = [many(n.jobs, 'job'), many(n.sessions, 'session')].filter(Boolean).join(' and ');
     const now = !quiet ? `${on || '0'} running` : on ? `not known, ${on} open when the rig last sent` : 'not known, the rig has stopped sending';
-    return [now, n.lost ? `${n.lost} with no sign of life` : '', n.stale ? `${n.stale} past its end` : ''].filter(Boolean).join(', ');
+    return [now, n.lost ? `${n.lost} with no sign of life` : '', n.stale ? `${n.stale} more than 1 h late` : ''].filter(Boolean).join(', ');
   }
   // What a booked job waits for, by the rule the rig's booking script follows (relay 863, 867):
   // the live bookings it clashes with that already run, or were claimed before it.
-  function jobWaits(b, shown) {
+  function jobWaits(b, shown, name = (o) => o.job) {
     if (b.status !== 'booked') return [];
     const before = (o) => o.claimTs < b.claimTs || (o.claimTs === b.claimTs && o.order < b.order);
-    return shown.filter((o) => o !== b && (o.status === 'running' || (o.status === 'booked' && before(o))) && clash(o, b)).map((o) => o.job);
+    return shown.filter((o) => o !== b && (o.status === 'running' || (o.status === 'booked' && before(o))) && clash(o, b)).map(name);
   }
   const agoText = (ms) => (ms < MIN ? 'just now' : `${ago(ms)} ago`);
   // Free space on the rig's D: and E: drives (note B, agreed 16/12/26): the rig sends GB with one
@@ -508,49 +525,114 @@
 
   // ---------- The local model's sessions ----------
   const MODEL_KIND = { chat: 'Chat', task: 'Task', order: 'Work order', image: 'Image' };
-  const MODEL_STATUS = { running: 'Running', waiting: 'Waiting', queued: 'Queued', idle: 'Idle' }; // in the order they are listed
+  const MODEL_STATUS = { running: 'Running', idle: 'Idle', waiting: 'Waiting', queued: 'Queued' }; // who gets a booking first, if two name it
   const MODEL_HOW = { done: 'Done', loop: 'Stuck in a loop', time: 'Time was up', stopped: 'Stopped', 'context full': 'Context full', error: 'Error' };
   // data is board_llm's answer, at when the page read it, cut whether the last read failed.
   //   has      the rig has sent the list at least once. Without it nothing can be said of any session.
   //   quiet    the list has not come for over 12 minutes, though it should every 5. Why is not known:
   //            the rig may be off, or only this list stuck.
   //   dead     what the model does now can't be told: never sent, quiet, or the read failed
-  //   running, open (waiting, queued, idle), ended (newest end first), last (the newest ended)
-  //   lost     running ones with no sign of life, which are in running but not counted as running
-  // A session's kind of sign is as in aliveOf; '' once it has ended.
+  //   list     every session, those with a sign of life first. A session's sign is a kind as in aliveOf,
+  //            '' once it has ended. job is the name it booked the rig under.
   function llmView(data, at, now, cut) {
     const said = t(data && data.now), w = (data && data.writer) || {};
     const readAt = Number.isFinite(said) ? said : Number.isFinite(at) ? at : now;
-    const sent = t(w.sent_at), has = Number.isFinite(sent);
+    const sent = t(w.sent_at), has = Number.isFinite(sent), dead = !has || isQuiet(sent, readAt) || !!cut;
     const set = { sent, at: readAt, quiet: isQuiet(sent, readAt) };
-    const whole = (v) => (Number.isFinite(v) && v >= 0 ? v : NaN);
-    const all = (data && Array.isArray(data.sessions) ? data.sessions : []).filter((s) => s && typeof s === 'object' && (s.status === 'ended' || Object.hasOwn(MODEL_STATUS, s.status))).map((s) => {
+    const list = (data && Array.isArray(data.sessions) ? data.sessions : []).filter((s) => s && typeof s === 'object' && (s.status === 'ended' || Object.hasOwn(MODEL_STATUS, s.status))).map((s) => {
       const over = s.status === 'ended', ts = t(s.last_seen), how = over && Object.hasOwn(MODEL_HOW, s.how) ? s.how : '';
+      const sign = over || !Number.isFinite(ts) ? '' : signKind(ts, set), chat = s.kind === 'chat';
       return {
-        id: str(s.id, 60) || '?', kind: Object.hasOwn(MODEL_KIND, s.kind) ? MODEL_KIND[s.kind] : 'Session', status: s.status, over, how,
-        word: over ? MODEL_HOW[how] || 'Ended' : MODEL_STATUS[s.status], sign: over || !Number.isFinite(ts) ? '' : signKind(ts, set), ts,
-        start: t(s.start), end: over ? t(s.end) : NaN, until: over ? NaN : t(s.until), model: str(s.model, 60), who: str(s.who, 60), device: str(s.device, 40), progress: str(s.progress, 60),
+        id: str(s.id, 60) || '?', job: str(s.job, 60), chat, kind: Object.hasOwn(MODEL_KIND, s.kind) ? MODEL_KIND[s.kind] : 'Session', status: s.status, over, how,
+        word: over ? MODEL_HOW[how] || 'Ended' : chat && s.status === 'running' ? 'In use' : MODEL_STATUS[s.status], sign, ts, sure: !over && !dead && sign !== 'lost',
+        start: t(s.start), end: over ? t(s.end) : NaN, until: over ? NaN : t(s.until), keeps: chat && Number.isInteger(s.quiet_min) && s.quiet_min > 0 ? s.quiet_min * MIN : NaN, from: str(s.device, 40) || str(s.who, 60), progress: str(s.progress, 60),
       };
     });
-    const order = Object.keys(MODEL_STATUS);
-    const when = (s) => [s.end, s.start, s.ts].find(Number.isFinite) || 0;
-    const live = all.filter((s) => !s.over).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || Number(a.sign === 'lost') - Number(b.sign === 'lost') || when(b) - when(a) || a.id.localeCompare(b.id));
-    const ended = all.filter((s) => s.over).sort((a, b) => when(b) - when(a) || a.id.localeCompare(b.id));
-    const running = live.filter((s) => s.status === 'running');
-    return {
-      has, sent, readAt, quiet: set.quiet, dead: !has || set.quiet || !!cut, running, open: live.filter((s) => s.status !== 'running'), ended, last: ended[0] || null,
-      lost: running.filter((s) => s.sign === 'lost').length, errors: ended.filter((s) => s.how === 'error').length, unread: whole(w.unread) || 0, more: whole(w.more) || 0,
-    };
+    const order = [...Object.keys(MODEL_STATUS), 'ended'];
+    const when = (s) => [s.end, s.ts, s.start].find(Number.isFinite) || 0;
+    list.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || Number(a.sign === 'lost') - Number(b.sign === 'lost') || when(b) - when(a) || a.id.localeCompare(b.id));
+    const unread = Number.isFinite(w.unread) && w.unread > 0 ? w.unread : 0;
+    return { has, sent, readAt, quiet: set.quiet, dead, list, unread };
   }
-  // "2 waiting, 1 idle", in the order of the list.
-  function llmOpenText(open) {
-    return Object.keys(MODEL_STATUS).map((k) => [k, open.filter((s) => s.status === k).length]).filter(([, n]) => n).map(([k, n]) => `${n} ${MODEL_STATUS[k].toLowerCase()}`).join(', ');
+  // Ties the model's sessions (m, an llmView) to the rig's bookings (v, a rigView): a session books the rig
+  // like any other job and names that booking, so both are one row. The newest booking of that name gets the
+  // session as b.m. Where a row stands goes by the booking alone, never by what a session says of itself:
+  // the baton is only for a booking that has started. What has no open booking:
+  //   waiting  waits for the rig or has not booked yet, a row of its own in queued
+  //   ended    its booking is not on the board any more, a row of its own in finished
+  //   open     idle without the rig, such as a chat he left: counted, no row
+  //   gone     open by its file but with no sign of life: counted, no row
+  //   loose    says it runs, and no booking of it has started. That should not happen, so it gets a note,
+  //            but not in the first minutes after a start or an end, since the two come apart.
+  // An error makes its booking a failed one, as a job's exit code does.
+  const SETTLE = 5 * MIN;
+  function joinModels(v, m) {
+    const out = { waiting: [], ended: [], open: [], gone: [], loose: [] }, newest = new Map();
+    v.list.forEach((b) => { if (bareKey(b.project) === 'localllm') newest.set(b.job, b); });
+    m.list.forEach((s) => {
+      const b = s.job ? newest.get(s.job) : undefined, mine = !!b && !b.m;
+      if (mine) b.m = s;
+      if (s.over) {
+        if (!mine) out.ended.push({ m: s });
+        else if (s.how === 'error' && b.status === 'done') b.status = 'failed';
+        return;
+      }
+      if (mine && live(b.status) && (b.started || s.status !== 'running')) return;
+      if (s.status === 'waiting' || s.status === 'queued') out.waiting.push({ m: s });
+      else if (s.sign === 'lost') out.gone.push(s);
+      else if (s.status === 'idle') out.open.push(s);
+      else if (!m.dead && m.readAt - Math.max(...[s.start, b && actualEnd(b)].filter(Number.isFinite), 0) > SETTLE) out.loose.push(s);
+    });
+    return out;
   }
-  // The heading of the running section, by the rule of runningText.
-  function llmRunningText(v) {
-    const n = v.running.length - v.lost;
-    const now = !v.quiet ? `${n} running` : n ? `not known, ${n} open when the list last came` : 'not known, the list has stopped coming';
-    return now + (v.lost ? `, ${v.lost} with no sign of life` : '');
+  // What a session with the rig says of itself: its status in words, how long it keeps the rig, and until
+  // (NaN: not fixed). A chat keeps the rig for some minutes after the last message, keeps here. He sets how many in
+  // Local LLM's page ("please put in 2 switches so I can adjust the amount of time"), so no number of its own
+  // stands here, and a chat that gives none gets none. An idle one's until is that moment, so with keeps it also
+  // tells since when it is quiet. A chat in use has no limit while nothing waits behind it (Gary, 01/01/27: "chatting on a timer" is "a little scary"). Once a job
+  // does, a timer runs and until is when the chat hands over. How long that is, is the other time he sets there.
+  // With no fresh word of it nothing here is said as if it were now.
+  const afterLast = (s, words) => (s.keeps > 0 ? `${dur(s.keeps)} after ${words}` : `a while after ${words}`);
+  function modelSays(s, clock) {
+    const has = Number.isFinite(s.until), at = has ? hrs(s.until, clock) : '', past = has && s.until <= clock;
+    if (!s.sure) return { word: '', line: `${s.word === 'Idle' ? 'Quiet' : s.word} when last seen${has ? `, expected until ${s.chat ? '' : 'about '}${at}` : ''}`, until: NaN };
+    if (s.status === 'idle') {
+      const quiet = has && !past ? clock - (s.until - s.keeps) : NaN;
+      return { word: quiet >= MIN ? `Quiet for ${dur(Math.floor(quiet / MIN) * MIN)}` : 'Quiet', line: !has ? `Lets go of the rig ${s.chat ? afterLast(s, 'the last message') : 'by itself'}` : past ? `Was due to let go of the rig at ${at}` : `Lets go of the rig at ${at}`, until: s.until };
+    }
+    if (s.chat && has) return { word: s.word, line: past ? `A job is waiting, was due to hand over at ${at}` : `A job is waiting, hands over at ${at}`, until: s.until };
+    if (s.chat) return { word: s.word, line: `Has the rig until ${afterLast(s, 'the last message')}`, until: NaN };
+    return { word: s.word, line: !has ? '' : past ? `Was expected to end about ${at}` : `Has the rig until about ${at}`, until: s.until };
+  }
+  const capital = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+  // "2 chats and 1 task"
+  function countModels(list) {
+    const n = new Map();
+    list.forEach((s) => n.set(s.kind, (n.get(s.kind) || 0) + 1));
+    return [...n].map(([k, c]) => `${c} ${k.toLowerCase()}${c === 1 ? '' : 's'}`).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  }
+  // One quiet line on the sessions that are open and have no row, or ''.
+  function openText(j, dead) {
+    const many = (list) => (list.length === 1 ? 'is' : 'are');
+    return [
+      j.open.length ? (dead ? `${countModels(j.open)} of the model ${j.open.length === 1 ? 'was' : 'were'} open without the rig when last seen.` : `${countModels(j.open)} of the model ${many(j.open)} open and ${j.open.length === 1 ? "doesn't" : "don't"} hold the rig.`) : '',
+      j.gone.length ? `${countModels(j.gone)} of the model never closed and ${j.gone.length === 1 ? 'gives' : 'give'} no sign of life.` : '',
+    ].filter(Boolean).join(' ');
+  }
+  // When the rig is free, as [word, small text]. A chat has no fixed end: in use it ends when he does, and a
+  // quiet one goes on if he writes again. A job past its expected end gives no time to go by either.
+  function rigFree(v, now) {
+    const run = (b) => b.status === 'running' && b.m && !b.m.over, says = (b) => modelSays(b.m, now);
+    // A chat nobody has fresh word of may be in use, so it counts as that.
+    const quiet = (b) => b.m.sure && b.m.status === 'idle';
+    const inUse = v.shown.find((b) => run(b) && b.m.chat && !quiet(b) && !Number.isFinite(says(b).until)), idle = v.shown.find((b) => run(b) && b.m.chat && quiet(b));
+    const ends = v.shown.filter((b) => b !== inUse).map((b) => (run(b) && Number.isFinite(says(b).until) ? b.m.until : span(b)[1])).filter(Number.isFinite);
+    const at = Math.max(now, ...ends);
+    if (at > now + MIN) return [hstr(at) + ' hrs', dstr(at) + (inUse ? ', later if the chat goes on' : idle ? ', if the chat stays quiet' : '')];
+    if (inUse) return ['Not known', capital(afterLast(inUse.m, "the chat's last message"))];
+    const on = v.holders[0];
+    if (on) return ['Not known', `${on.m ? `The ${on.m.kind.toLowerCase()}` : on.job} is ${!Number.isFinite(on.eta) ? 'running with no end given' : lateBy(now - on.eta) || 'at its expected end'}`];
+    return ['Now', v.shown.length ? 'No booking with an end ahead' : 'No live bookings left'];
   }
   // The model's rails, in the order of Local LLM's own list. On means the rail is up. No numbers: those
   // are in Local LLM's page (Gary: "the rails are rither on or off").
@@ -878,22 +960,8 @@
     // As on the Rig tab, a job at or past its end, or with none given, leaves no time to go by.
     const ends = on.map((b) => b.eta), known = ends.every((e) => e > now + MIN);
     const lost = on.some((b) => aliveOf(b, r.signals).kind === 'lost');
-    const until = known ? ` until about ${hrs(Math.max(...ends), now)}.` : `. When it ends is not known: ${ends.every((e) => Number.isFinite(e)) ? 'it is at or past its expected end' : 'no end was given'}.`;
+    const until = known ? ` until about ${hrs(Math.max(...ends), now)}.` : `. When it ends is not known: ${ends.every((e) => Number.isFinite(e)) ? 'it is at its expected end or late' : 'no end was given'}.`;
     return { text: `${names} ${has} the rig's card${until}${lost ? ' No sign of life from it.' : ''}`, meta, off: !!cut, lamp: lost ? 'fail' : 'wait', word: lost ? 'No sign of life' : 'Card in use' };
-  }
-  // Is the rig free, in a word and a line, for the LLM tab. It goes by every booking on the Rig tab, any
-  // project's. tone: ok free, '' in use, stop no sign of life, off not known. model: how many of the
-  // model's own sessions run for sure. One that runs with no booking means the bookings don't tell it all.
-  function cardNow(data, at, now, cut, model) {
-    if (!data) return { word: 'No reading', text: cut ? "The rig's bookings could not be read." : 'Not read yet', tone: 'off' };
-    if (cut) return { word: 'Not known', text: "The rig's bookings could not be read just now.", tone: 'off' };
-    const l = rigLine(data, at, now, false);
-    if (l.off) return { word: 'Not known', text: l.text.replace('Not known now. ', ''), tone: 'off' };
-    if (l.word !== 'Card free') return { word: 'In use', text: l.text, tone: l.lamp === 'fail' ? 'stop' : '' };
-    if (model) return { word: 'Not known', text: 'No booking has the card, but a session of the model is running.', tone: 'off' };
-    const beside = rigView(data.lines, now).holders.map((b) => `${b.job} (${pname(b.project)})`);
-    if (!beside.length) return { word: 'Free', text: l.text.replace("The rig's card is free.", 'Nothing is running on it.'), tone: 'ok' };
-    return { word: 'Card free', text: `${listed(beside)} ${beside.length > 1 ? 'run' : 'runs'} without the card.${l.text.replace("The rig's card is free.", '')}`, tone: 'ok' };
   }
   // res is board_apps' answer, progress and news the other tabs' own reads, cut the tabs whose last
   // read failed. here: rig and rigAt, the Rig tab's read and when, and windows, true on a Windows
@@ -1072,8 +1140,8 @@
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, pressedAs, progressView, dueText,
-    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, stepsIn, barOf, barWords, jobWaits, agoText, pname, plateOf,
-    llmView, llmRails, llmOpenText, llmRunningText, cardNow,
+    bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, lateBy, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, stepsIn, barOf, barWords, jobWaits, agoText, pname, plateOf,
+    llmView, llmRails, joinModels, modelSays, countModels, capital, openText, rigFree, aliveWith,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
