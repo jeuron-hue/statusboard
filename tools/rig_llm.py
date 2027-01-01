@@ -1,5 +1,5 @@
 """statusboard LLM sender: sends E:\\rig-board\\llm-sessions\\*.json (the local model's own
-sessions) to the LLM tab.
+sessions, and the limits it works under) to the LLM tab.
 
 What it does, in plain words:
 - Local LLM's page keeps one small file for each session of the model: a chat, a task, a work
@@ -11,8 +11,9 @@ What it does, in plain words:
 - While the folder does not exist (Local LLM's side is not installed yet), it does nothing.
 - The files come from another program, so nothing in them is taken on trust. Only the fields below
   go on, each checked; the rest of a file is dropped, and a file that lacks a must is counted as
-  not read, which the page says. A link in the folder is not followed, and limits.json, which Local
-  LLM's page keeps in the same folder, is not a session and is passed over.
+  not read, which the page says. A link in the folder is not followed.
+- limits.json in the same folder is not a session: it says which of the model's limits are on. It is
+  sent along, shown and nothing more. Nothing here writes to it or to any other file in the folder.
 - Counts and states only, never what a session is about. An id can't hold a space, and a progress
   text that looks like it names a file or a folder is dropped. That is a net under Local LLM's own
   promise not to write such things, not a replacement for it.
@@ -34,6 +35,18 @@ A session file holds:
   progress       up to 60 characters, such as "3 of 9 steps"
   calls, files_changed, tokens   whole numbers
   tokens_per_s   a number, one decimal is kept
+
+limits.json holds:
+  written        must   ISO time with offset, rewritten every 5 minutes while the page runs
+  limits         must   a list, one entry for each limit:
+    name         must   tool_calls, files_changed, files_trashed, text_read, time, loop_stop, same_call,
+                        outside_images or private_answers
+    on           must   true or false, for every kind of session at once
+    since        ISO time with offset: when it was last switched
+    values       for the first five: one value for each kind it holds for (chat, task, order, image), a
+                 number or "none" for no limit. text_read is in MB, time in minutes, the others count.
+  always_on      one line of up to 200 characters on what can't be switched off, with no slash and no
+                 file name in it, or it is dropped as progress is
 
 Normal use: rig_push.py calls it every minute.
 Check by hand:  py rig_llm.py --dry-run          (shows what it would send, sends nothing)
@@ -68,7 +81,8 @@ WHO = ('Gary', 'Eric', 'Automatic')
 DEVICES = ('Rig', 'Phone', 'Laptop', "Eric's phone", "Eric's laptop", 'Automatic')
 COUNTS = ('calls', 'files_changed', 'tokens')
 MOST = 10 ** 15
-OTHER_FILES = ('limits.json',)  # Local LLM's page keeps its limits beside the sessions: not a session, not read here
+LIMITS_FILE = 'limits.json'  # kept beside the sessions, and not one of them
+LIMITS = ('tool_calls', 'files_changed', 'files_trashed', 'text_read', 'time', 'loop_stop', 'same_call', 'outside_images', 'private_answers')
 ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,59}')
 # A backslash, a slash next to anything but a number ("3/9" is a count), or a name with an ending.
 NAMES_A_FILE = re.compile(r'\\|/[^\d\s]|[^\d\s]/|\w\.[A-Za-z]')
@@ -124,7 +138,62 @@ def clean(d, now):
     return out
 
 
-def read_one(path, now):
+def amount(v):
+    """A limit's value for one kind of session: a number, or the word none."""
+    if v == 'none':
+        return v
+    return v if type(v) in (int, float) and math.isfinite(v) and 0 <= v <= MOST else None
+
+
+def clean_limits(d, now):
+    """limits.json with only the agreed fields, or None if it is not usable. An entry that does not
+    say on or off is left out, and the page then says that it was not given. other counts the entries
+    with a name that is not agreed, so a new limit is never missed in silence."""
+    soon = now + _dt.timedelta(minutes=ra.AHEAD_MIN)
+    written = ra.parse_ts(d.get('written')) if isinstance(d, dict) else None
+    if written is None or written > soon or not isinstance(d.get('limits'), list):
+        return None
+    out, other = {}, 0
+    for e in d['limits']:
+        if not isinstance(e, dict) or e.get('name') not in LIMITS:
+            other += 1
+            continue
+        if type(e.get('on')) is not bool:
+            continue
+        one = {'name': e['name'], 'on': e['on']}
+        since = ra.parse_ts(e.get('since'))
+        if since and since <= soon:
+            one['since'] = since.isoformat()
+        values = e.get('values') if isinstance(e.get('values'), dict) else {}
+        values = {k: values[k] for k in KINDS if k in values and amount(values[k]) is not None}
+        if values:
+            one['values'] = values
+        out[one['name']] = one
+    res = {'written': written.isoformat(), 'limits': [out[n] for n in LIMITS if n in out]}
+    line = ra.text(d.get('always_on'), 1000)
+    if line and not NAMES_A_FILE.search(line):
+        res['always_on'] = line[:200].strip()
+    if other:
+        res['other'] = other
+    return res
+
+
+def read_limits(folder, last, now, pause=0.2):
+    """(the limits or None, 1 if the file is there but could not be read else 0). Unreadable, the last
+    good ones go again with their old time, so the page sees them age and says they are not known."""
+    path = os.path.join(folder, LIMITS_FILE)
+    for attempt in (0, 1):
+        if os.path.islink(path) or not os.path.isfile(path):
+            return None, 0
+        limits = read_one(path, now, clean_limits)
+        if limits is not None:
+            return limits, 0
+        if attempt == 0:
+            time.sleep(pause)
+    return (last if isinstance(last, dict) else None), 1
+
+
+def read_one(path, now, clean=clean):
     try:
         with open(path, 'rb') as f:
             raw = f.read(ra.MAX_BYTES + 1)
@@ -139,7 +208,7 @@ def newest_files(folder):
     with os.scandir(folder) as it:
         for e in it:
             try:
-                if e.name.lower().endswith('.json') and e.name.lower() not in OTHER_FILES and e.is_file(follow_symlinks=False):
+                if e.name.lower().endswith('.json') and e.name.lower() != LIMITS_FILE and e.is_file(follow_symlinks=False):
                     found.append((e.stat(follow_symlinks=False).st_mtime, e.name))
             except OSError:
                 continue  # removed while we looked
@@ -181,8 +250,8 @@ def rows(files):
     return sorted(out, key=lambda s: s['status'] == 'ended')
 
 
-def send(token, items, unread, more, timeout=10):
-    body = json.dumps({'p_token': token, 'p_sessions': items, 'p_unread': unread, 'p_more': more}).encode('utf-8')
+def send(token, items, unread, more, limits, timeout=10):
+    body = json.dumps({'p_token': token, 'p_sessions': items, 'p_unread': unread, 'p_more': more, 'p_limits': limits}).encode('utf-8')
     req = urllib.request.Request(
         ra.SUPABASE_URL + '/rest/v1/rpc/' + RPC, data=body, method='POST',
         headers={'apikey': ra.PUBLISHABLE_KEY, 'Content-Type': 'application/json', 'Accept': 'application/json'})
@@ -192,7 +261,7 @@ def send(token, items, unread, more, timeout=10):
 
 def run(argv=None):
     """Send the set if due. Returns 0 sent or nothing to do, 1 skipped, 2+ failed."""
-    ap = argparse.ArgumentParser(description="Send the local model's sessions to the statusboard LLM tab.", add_help=argv is not None)
+    ap = argparse.ArgumentParser(description="Send the local model's sessions and limits to the statusboard LLM tab.", add_help=argv is not None)
     ap.add_argument('--folder', default=DEFAULT_FOLDER, help='folder of session files')
     ap.add_argument('--home', default=ra.home_dir(), help='folder for token, state and log')
     ap.add_argument('--force', action='store_true', help='send even if not due')
@@ -213,15 +282,17 @@ def run(argv=None):
     now = _dt.datetime.now(_dt.timezone.utc)
     try:
         files, unread, more = read_folder(a.folder, last, now)
+        limits, bad = read_limits(a.folder, state.get('limits'), now)
     except OSError as e:
         return failed(a, state_path, state, f'cannot read {a.folder}: {e}', 3)
+    unread += bad
     items = rows(files)
     more += max(0, len(items) - MAX_ROWS)
     items = items[:MAX_ROWS]
     if a.dry_run:
-        print(json.dumps({'sessions': items, 'unread': unread, 'more': more}, indent=1))
+        print(json.dumps({'sessions': items, 'limits': limits, 'unread': unread, 'more': more}, indent=1))
         return 0
-    if not (a.force or ra.due(state, files, now) or [unread, more] != [state.get('unread'), state.get('more')]):
+    if not (a.force or ra.due(state, files, now) or [unread, more, limits] != [state.get(k) for k in ('unread', 'more', 'limits')]):
         return 0
     try:
         with open(os.path.join(a.home, 'rig-token.txt'), encoding='utf-8') as f:
@@ -229,13 +300,13 @@ def run(argv=None):
     except OSError:
         return failed(a, state_path, state, 'no token; run rig_push.py --init first', 2)
     try:
-        res = send(token, items, unread, more)
+        res = send(token, items, unread, more, limits)
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', 'replace')[:300]
         return failed(a, state_path, state, f'push refused, HTTP {e.code}: {detail}', 4)
     except (urllib.error.URLError, OSError, ValueError) as e:
         return failed(a, state_path, state, f'push failed: {e}', 5)
-    ra.save_state(state_path, {'sent': files, 'sent_at': now.isoformat(), 'unread': unread, 'more': more})
+    ra.save_state(state_path, {'sent': files, 'sent_at': now.isoformat(), 'unread': unread, 'more': more, 'limits': limits})
     # It sends every 5 minutes, so only news goes in the log, as in rig_alive.py.
     if a.verbose or 'sent' not in state or state.get('fault') or set(files) != set(last) or unread != state.get('unread'):
         ra.log(a.home, f'llm: sent {len(items)} sessions ({unread} files not read): {json.dumps(res)}', a.verbose)

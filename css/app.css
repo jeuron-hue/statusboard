@@ -284,6 +284,14 @@ td.alive small{display:block;color:var(--ink-muted);font-size:12px;line-height:1
 /* the LLM tab's figures line up at the right of their column */
 td.num,#m-table thead th:nth-child(n+9){text-align:right}
 #m-table .words{min-width:6em}
+/* the model's limits: one table at every width. Off wants his eye, so it is amber; not known is dark */
+.limits{max-width:900px}
+.limits tbody th{padding:9px 8px;border-top:1px solid var(--line);vertical-align:top;font:700 14px/18px var(--font-sans);overflow-wrap:anywhere}
+.limits :is(th:nth-child(n+3),td.num){text-align:right}
+.limits td small{display:block;color:var(--ink-muted);font:12px/16px var(--font-sans);white-space:normal}
+.limits.off{background:var(--off);border-color:var(--off-dim)}
+.limits.off :is(th,td,small){color:var(--off-ink);border-color:var(--off-dim)}
+.st.s-off{background:var(--l-amber)}
 td.t .ran{display:block;margin:0;font-family:var(--font-sans);line-height:16px;white-space:normal}
 td.num{white-space:nowrap;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 .words small{display:block;color:var(--ink-muted);font-size:12px;line-height:16px}
@@ -464,6 +472,7 @@ footer{margin-top:24px;font-size:12px;line-height:18px;color:var(--wall-muted);t
   .tabs [role=tab]{flex:1 1 auto;width:auto;font-size:16px;padding:4px 2px;white-space:nowrap}
   .count{padding:0 5px}
   .bar{padding:8px}
+  .limits :is(th,td),.limits tbody th{padding-inline:5px}
   #a-bar p{flex-basis:100%}
   #a-add{flex:1}
   .namer label,.ahead .none{flex-basis:100%}

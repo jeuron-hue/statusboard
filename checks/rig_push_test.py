@@ -659,13 +659,14 @@ class Model(unittest.TestCase):
         os.mkdir(self.dir)
         with open(os.path.join(self.home, 'rig-token.txt'), 'w', encoding='utf-8') as f:
             f.write('t' * 43 + '\n')
-        self.sent, self.fail, self.naps = [], False, 0
+        self.sent, self.limits, self.fail, self.naps = [], [], False, 0
         self.now = dt.datetime.now(dt.timezone.utc)
 
-        def fake(token, items, unread, more, timeout=10):
+        def fake(token, items, unread, more, limits, timeout=10):
             if self.fail:
                 raise rm.urllib.error.URLError('offline')
             self.sent.append((items, unread, more))
+            self.limits.append(limits)
             return {'sessions': len(items)}
 
         def nap(s):
@@ -770,10 +771,48 @@ class Model(unittest.TestCase):
         self.assertEqual([([s['id'] for s in i], u, m) for i, u, m in self.sent], [(['chat-1'], 0, 0)])
         self.assertEqual(self.naps, 0)
 
-    def test_limits_json_is_no_session_and_no_unread_file(self):
-        self.write('limits', {'always on': []})
+    def limits_file(self, **over):  # made-up values, never the real ones: this repo is public
+        return dict({'written': self.at(-1), 'always_on': 'Made-up line.', 'limits': [
+            {'name': 'time', 'on': False, 'since': self.at(-90), 'values': {'order': 7, 'chat': 'none'}}, {'name': 'loop_stop', 'on': True, 'since': self.at(-900)}]}, **over)
+
+    def test_the_limits_go_along_and_are_no_session(self):
+        d = self.limits_file()
+        self.write('limits', d)
         self.run_once()
-        self.assertEqual(self.sent, [([], 0, 0)])
+        self.run_once()
+        self.assertEqual((self.sent, self.limits), ([([], 0, 0)], [d]))
+        self.write('limits', dict(d, written=self.at(0)))  # written anew: the page has to hear of it
+        self.run_once()
+        os.remove(os.path.join(self.dir, 'limits.json'))
+        self.run_once()
+        self.assertEqual(len(self.sent), 3)
+        self.assertIsNone(self.limits[-1])
+
+    def test_unreadable_limits_keep_their_old_time_and_are_counted(self):
+        d = self.limits_file(written=self.at(-6))
+        for text in ('{"wri', '[]', '{"limits": []}', json.dumps(self.limits_file(written=self.at(60))), json.dumps(dict(d, limits={}))):
+            self.write('limits', text)
+            self.assertEqual(rm.read_limits(self.dir, None, self.now), (None, 1), text)
+            self.assertEqual(rm.read_limits(self.dir, d, self.now), (d, 1), text)
+        self.write('limits', d)
+        self.run_once()
+        self.write('limits', '{')
+        self.run_once()
+        self.assertEqual((self.sent[-1], self.limits[-1]), (([], 1, 0), d))
+
+    def test_only_the_agreed_parts_of_the_limits_go_along(self):
+        entry = {'name': 'tool_calls', 'on': True}
+        got = lambda *entries, **over: rm.clean_limits(self.limits_file(limits=list(entries), **over), self.now)
+        for bad in ({'on': 'yes'}, {'on': 1}, {'on': None}):  # no clear on or off: left out, never guessed
+            self.assertEqual(got(dict(entry, **bad))['limits'], [], bad)
+        full = dict(entry, values={'chat': 3, 'task': 2.5, 'order': 'none', 'image': 0}, since=self.at(-5))
+        self.assertEqual(got(dict(full, path='C:\\x', note='secret'))['limits'], [full])
+        self.assertEqual(got(dict(entry, values={'chat': '3', 'task': True, 'order': -1, 'other': 4}, since='x'))['limits'], [entry])
+        d = got(entry, {'name': 'made_up', 'on': True}, 'x', {'name': ['time']})
+        self.assertEqual((d['limits'], d['other']), ([entry], 3))
+        self.assertNotIn('always_on', got(always_on='Only in C:\\somewhere'))
+        self.assertEqual(len(got(always_on='y' * 300)['always_on']), 200)
+        self.assertEqual(set(got(entry, prompt='secret')), {'written', 'limits', 'always_on'})
 
     def test_unreadable_files_are_counted_keep_their_last_state_and_cost_one_wait(self):
         a = self.session(last_seen=self.at(-6))
@@ -844,9 +883,9 @@ class Model(unittest.TestCase):
             return Answer(b'{"sessions": 1}')
         real = type(self)._real_send
         with unittest.mock.patch.object(rm.urllib.request, 'urlopen', opened):
-            self.assertEqual(real('k', [{'id': 'x'}], 2, 3), {'sessions': 1})
+            self.assertEqual(real('k', [{'id': 'x'}], 2, 3, {'limits': []}), {'sessions': 1})
         self.assertTrue(seen['url'].endswith('/rest/v1/rpc/board_llm_push_token'))
-        self.assertEqual(seen['body'], {'p_token': 'k', 'p_sessions': [{'id': 'x'}], 'p_unread': 2, 'p_more': 3})
+        self.assertEqual(seen['body'], {'p_token': 'k', 'p_sessions': [{'id': 'x'}], 'p_unread': 2, 'p_more': 3, 'p_limits': {'limits': []}})
 
 
 Model._real_send = staticmethod(rm.send)

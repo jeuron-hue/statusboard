@@ -49,6 +49,8 @@
 // it is running. An ended one says how in its own word, and only an error is called trouble, since a
 // time limit or a full context may be the normal end of a chat. A list that never came, one that no
 // longer comes and one that came empty are three things, and only the last means no session. See llmView.
+// Its limits (same day) are shown, never set, here. On and off are said only while Local LLM's page keeps
+// writing them; after 12 minutes without, each reads "Not known", never on. See llmLimits.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -549,6 +551,27 @@
     const now = !v.quiet ? `${n} running` : n ? `not known, ${n} open when the list last came` : 'not known, the list has stopped coming';
     return now + (v.lost ? `, ${v.lost} with no sign of life` : '');
   }
+  // The limits the model works under, in the order of Local LLM's own panel: key, name, and the unit its
+  // values are in, or null for one that is only on or off.
+  const LIMITS = [['tool_calls', 'Tool calls', ''], ['files_changed', 'Files changed', ''], ['files_trashed', 'Files put in the trash', ''], ['text_read', 'Text read', ' MB'], ['time', 'Time', ' min'],
+    ['loop_stop', 'Loop stop', null], ['same_call', 'Same call three times is refused', null], ['outside_images', 'Outside images blocked in replies', null], ['private_answers', "Private answers kept where Claude can't read them", null]];
+  // data is board_llm's answer and v its llmView. state is never (none came), old (nobody can tell now) or
+  // known. Every limit has a row, so one that the file left out shows as not given. kinds: the kinds of
+  // session that have a column, work order and chat always, as Gary's list has them.
+  function llmLimits(data, v) {
+    const d = data && data.limits && typeof data.limits === 'object' ? data.limits : {}, list = Array.isArray(d.limits) ? d.limits : [];
+    const written = t(d.written), came = v.has && Number.isFinite(written);
+    const state = !came ? 'never' : v.dead || v.readAt - written > ALIVE_LOST ? 'old' : 'known';
+    const kinds = [['order', 'Work order'], ['chat', 'Chat'], ['task', 'Task'], ['image', 'Image']]
+      .filter(([k], i) => i < 2 || list.some((e) => e && e.values && Object.hasOwn(e.values, k)));
+    const rows = LIMITS.map(([key, name, unit]) => {
+      const e = list.find((x) => x && x.name === key && typeof x.on === 'boolean');
+      const value = (k) => { const x = e && unit !== null && e.values ? e.values[k] : undefined; return x === 'none' ? 'none' : figure(x) && figure(x) + unit; };
+      return { key, name, on: e ? e.on : null, since: t(e && e.since), values: kinds.map(([k]) => value(k)) };
+    });
+    return { state, written, kinds: kinds.map(([, name]) => name), rows, on: rows.filter((r) => r.on).length, off: rows.filter((r) => r.on === false).length,
+      missing: rows.filter((r) => r.on === null).length, always: str(d.always_on, 200), other: Number.isInteger(d.other) && d.other > 0 ? d.other : 0 };
+  }
   // 1234567 as 1,234,567, and '' for a figure that was not given.
   const figure = (v) => (Number.isFinite(v) ? String(v).replace(/^\d+/, (d) => d.replace(/\B(?=(\d{3})+$)/g, ',')) : '');
 
@@ -1041,7 +1064,7 @@
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, pressedAs, progressView, dueText,
     bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, stepsIn, barOf, barWords, jobWaits, agoText, pname, plateOf,
-    llmView, llmOpenText, llmRunningText, figure,
+    llmView, llmLimits, llmOpenText, llmRunningText, figure,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,
