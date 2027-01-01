@@ -1,5 +1,5 @@
 """statusboard LLM sender: sends E:\\rig-board\\llm-sessions\\*.json (the local model's own
-sessions, and the limits it works under) to the LLM tab.
+sessions, and its rails) to the LLM tab.
 
 What it does, in plain words:
 - Local LLM's page keeps one small file for each session of the model: a chat, a task, a work
@@ -12,8 +12,9 @@ What it does, in plain words:
 - The files come from another program, so nothing in them is taken on trust. Only the fields below
   go on, each checked; the rest of a file is dropped, and a file that lacks a must is counted as
   not read, which the page says. A link in the folder is not followed.
-- limits.json in the same folder is not a session: it says which of the model's limits are on. It is
-  sent along, shown and nothing more. Nothing here writes to it or to any other file in the folder.
+- limits.json in the same folder is not a session: it says which of the model's rails are on. It is
+  sent along, and shown when statusboard is open on the rig. Nothing here writes to it or to any
+  other file in the folder.
 - Counts and states only, never what a session is about. An id can't hold a space, and a progress
   text that looks like it names a file or a folder is dropped. That is a net under Local LLM's own
   promise not to write such things, not a replacement for it.
@@ -28,23 +29,21 @@ A session file holds:
   who            must   Gary, Eric or Automatic
   start          must   ISO time with offset, as 2027-01-09T21:07:00+08:00. A queued one has none.
   last_seen      must   ISO time with offset, rewritten every 5 minutes until the end
+  until          while open: when it is expected to end, ISO time with offset, if that is known
   end            once ended, ISO time with offset
   how            once ended: done, loop, time, stopped, context full or error
   model          up to 60 characters
   device         Rig, Phone, Laptop, Eric's phone, Eric's laptop or Automatic
   progress       up to 60 characters, such as "3 of 9 steps"
-  calls, files_changed, tokens   whole numbers
-  tokens_per_s   a number, one decimal is kept
+Figures such as tokens, speed and calls stay in Local LLM's own page and are dropped here.
 
-limits.json holds:
+limits.json holds the rails:
   written        must   ISO time with offset, rewritten every 5 minutes while the page runs
-  limits         must   a list, one entry for each limit:
+  limits         must   a list, one entry for each rail:
     name         must   tool_calls, files_changed, files_trashed, text_read, time, loop_stop, same_call,
                         outside_images or private_answers
     on           must   true or false, for every kind of session at once
     since        ISO time with offset: when it was last switched
-    values       for the first five: one value for each kind it holds for (chat, task, order, image), a
-                 number or "none" for no limit. text_read is in MB, time in minutes, the others count.
   always_on      one line of up to 200 characters on what can't be switched off, with no slash and no
                  file name in it, or it is dropped as progress is
 
@@ -57,7 +56,6 @@ Only the Python standard library is used.
 import argparse
 import datetime as _dt
 import json
-import math
 import os
 import re
 import sys
@@ -79,8 +77,6 @@ STATUSES = ('queued', 'running', 'waiting', 'idle', 'ended')
 HOW = ('done', 'loop', 'time', 'stopped', 'context full', 'error')
 WHO = ('Gary', 'Eric', 'Automatic')
 DEVICES = ('Rig', 'Phone', 'Laptop', "Eric's phone", "Eric's laptop", 'Automatic')
-COUNTS = ('calls', 'files_changed', 'tokens')
-MOST = 10 ** 15
 LIMITS_FILE = 'limits.json'  # kept beside the sessions, and not one of them
 LIMITS = ('tool_calls', 'files_changed', 'files_trashed', 'text_read', 'time', 'loop_stop', 'same_call', 'outside_images', 'private_answers')
 ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,59}')
@@ -91,10 +87,6 @@ LEFT_OUT = 'left out'  # what clean answers for a session that is not to be sent
 
 def is_erics(d):
     return any(isinstance(d.get(k), str) and 'eric' in d[k].casefold() for k in ('who', 'device'))
-
-
-def count(v):
-    return v if type(v) is int and 0 <= v <= MOST else None
 
 
 def clean(d, now):
@@ -122,6 +114,10 @@ def clean(d, now):
             out['end'] = end.isoformat()
         if d.get('how') in HOW:
             out['how'] = d['how']
+    else:
+        until = ra.parse_ts(d.get('until'))
+        if until and (start is None or until > start):
+            out['until'] = until.isoformat()
     if d.get('device') in DEVICES:
         out['device'] = d['device']
     model, progress = ra.text(d.get('model'), 60), ra.text(d.get('progress'), 60)
@@ -129,26 +125,13 @@ def clean(d, now):
         out['model'] = model
     if progress and not NAMES_A_FILE.search(ra.text(d['progress'], 1000)):
         out['progress'] = progress
-    for k in COUNTS:
-        if count(d.get(k)) is not None:
-            out[k] = d[k]
-    speed = d.get('tokens_per_s')
-    if type(speed) in (int, float) and math.isfinite(speed) and 0 <= speed <= 10 ** 6:
-        out['tokens_per_s'] = round(speed, 1)
     return out
-
-
-def amount(v):
-    """A limit's value for one kind of session: a number, or the word none."""
-    if v == 'none':
-        return v
-    return v if type(v) in (int, float) and math.isfinite(v) and 0 <= v <= MOST else None
 
 
 def clean_limits(d, now):
     """limits.json with only the agreed fields, or None if it is not usable. An entry that does not
     say on or off is left out, and the page then says that it was not given. other counts the entries
-    with a name that is not agreed, so a new limit is never missed in silence."""
+    with a name that is not agreed, so a new rail is never missed in silence."""
     soon = now + _dt.timedelta(minutes=ra.AHEAD_MIN)
     written = ra.parse_ts(d.get('written')) if isinstance(d, dict) else None
     if written is None or written > soon or not isinstance(d.get('limits'), list):
@@ -164,10 +147,6 @@ def clean_limits(d, now):
         since = ra.parse_ts(e.get('since'))
         if since and since <= soon:
             one['since'] = since.isoformat()
-        values = e.get('values') if isinstance(e.get('values'), dict) else {}
-        values = {k: values[k] for k in KINDS if k in values and amount(values[k]) is not None}
-        if values:
-            one['values'] = values
         out[one['name']] = one
     res = {'written': written.isoformat(), 'limits': [out[n] for n in LIMITS if n in out]}
     line = ra.text(d.get('always_on'), 1000)
@@ -261,7 +240,7 @@ def send(token, items, unread, more, limits, timeout=10):
 
 def run(argv=None):
     """Send the set if due. Returns 0 sent or nothing to do, 1 skipped, 2+ failed."""
-    ap = argparse.ArgumentParser(description="Send the local model's sessions and limits to the statusboard LLM tab.", add_help=argv is not None)
+    ap = argparse.ArgumentParser(description="Send the local model's sessions and rails to the statusboard LLM tab.", add_help=argv is not None)
     ap.add_argument('--folder', default=DEFAULT_FOLDER, help='folder of session files')
     ap.add_argument('--home', default=ra.home_dir(), help='folder for token, state and log')
     ap.add_argument('--force', action='store_true', help='send even if not due')

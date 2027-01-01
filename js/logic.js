@@ -49,8 +49,10 @@
 // it is running. An ended one says how in its own word, and only an error is called trouble, since a
 // time limit or a full context may be the normal end of a chat. A list that never came, one that no
 // longer comes and one that came empty are three things, and only the last means no session. See llmView.
-// Its limits (same day) are shown, never set, here. On and off are said only while Local LLM's page keeps
-// writing them; after 12 minutes without, each reads "Not known", never on. See llmLimits.
+// Its rails (same day) are on or off, and only a browser marked as the rig's own shows them. On and off
+// are said only while Local LLM's page keeps writing them; after 12 minutes without, each reads "Not
+// known", never on. See llmRails. Whether the rig is free goes by every booking, never by this list
+// alone. See cardNow.
 // News rules (19/12/26): the rig news feeder's news.json, newest run_date only; stale when that
 // date is before today in Singapore; every string is cut to length and drawn as text; a
 // headline links only to an https address with no user name or password in it. Headlines are
@@ -527,8 +529,7 @@
       return {
         id: str(s.id, 60) || '?', kind: Object.hasOwn(MODEL_KIND, s.kind) ? MODEL_KIND[s.kind] : 'Session', status: s.status, over, how,
         word: over ? MODEL_HOW[how] || 'Ended' : MODEL_STATUS[s.status], sign: over || !Number.isFinite(ts) ? '' : signKind(ts, set), ts,
-        start: t(s.start), end: over ? t(s.end) : NaN, model: str(s.model, 60), who: str(s.who, 60), device: str(s.device, 40), progress: str(s.progress, 60),
-        calls: whole(s.calls), files: whole(s.files_changed), tokens: whole(s.tokens), speed: whole(s.tokens_per_s),
+        start: t(s.start), end: over ? t(s.end) : NaN, until: over ? NaN : t(s.until), model: str(s.model, 60), who: str(s.who, 60), device: str(s.device, 40), progress: str(s.progress, 60),
       };
     });
     const order = Object.keys(MODEL_STATUS);
@@ -551,29 +552,23 @@
     const now = !v.quiet ? `${n} running` : n ? `not known, ${n} open when the list last came` : 'not known, the list has stopped coming';
     return now + (v.lost ? `, ${v.lost} with no sign of life` : '');
   }
-  // The limits the model works under, in the order of Local LLM's own panel: key, name, and the unit its
-  // values are in, or null for one that is only on or off.
-  const LIMITS = [['tool_calls', 'Tool calls', ''], ['files_changed', 'Files changed', ''], ['files_trashed', 'Files put in the trash', ''], ['text_read', 'Text read', ' MB'], ['time', 'Time', ' min'],
-    ['loop_stop', 'Loop stop', null], ['same_call', 'Same call three times is refused', null], ['outside_images', 'Outside images blocked in replies', null], ['private_answers', "Private answers kept where Claude can't read them", null]];
+  // The model's rails, in the order of Local LLM's own list. On means the rail is up. No numbers: those
+  // are in Local LLM's page (Gary: "the rails are rither on or off").
+  const RAILS = { tool_calls: 'Limit on tool calls', files_changed: 'Limit on files changed', files_trashed: 'Limit on files put in the trash', text_read: 'Limit on text read', time: 'Limit on time',
+    loop_stop: 'Loop stop', same_call: 'Same call three times is refused', outside_images: 'Outside images blocked in replies', private_answers: "Private answers kept where Claude can't read them" };
   // data is board_llm's answer and v its llmView. state is never (none came), old (nobody can tell now) or
-  // known. Every limit has a row, so one that the file left out shows as not given. kinds: the kinds of
-  // session that have a column, work order and chat always, as Gary's list has them.
-  function llmLimits(data, v) {
-    const d = data && data.limits && typeof data.limits === 'object' ? data.limits : {}, list = Array.isArray(d.limits) ? d.limits : [];
+  // known. Every rail has a row, so one that the file left out shows as not given.
+  function llmRails(data, v) {
+    const d = data && data.rails && typeof data.rails === 'object' ? data.rails : {}, list = Array.isArray(d.limits) ? d.limits : [];
     const written = t(d.written), came = v.has && Number.isFinite(written);
     const state = !came ? 'never' : v.dead || v.readAt - written > ALIVE_LOST ? 'old' : 'known';
-    const kinds = [['order', 'Work order'], ['chat', 'Chat'], ['task', 'Task'], ['image', 'Image']]
-      .filter(([k], i) => i < 2 || list.some((e) => e && e.values && Object.hasOwn(e.values, k)));
-    const rows = LIMITS.map(([key, name, unit]) => {
+    const rows = Object.entries(RAILS).map(([key, name]) => {
       const e = list.find((x) => x && x.name === key && typeof x.on === 'boolean');
-      const value = (k) => { const x = e && unit !== null && e.values ? e.values[k] : undefined; return x === 'none' ? 'none' : figure(x) && figure(x) + unit; };
-      return { key, name, on: e ? e.on : null, since: t(e && e.since), values: kinds.map(([k]) => value(k)) };
+      return { key, name, on: e ? e.on : null, since: t(e && e.since) };
     });
-    return { state, written, kinds: kinds.map(([, name]) => name), rows, on: rows.filter((r) => r.on).length, off: rows.filter((r) => r.on === false).length,
+    return { state, written, rows, on: rows.filter((r) => r.on).length, off: rows.filter((r) => r.on === false).length,
       missing: rows.filter((r) => r.on === null).length, always: str(d.always_on, 200), other: Number.isInteger(d.other) && d.other > 0 ? d.other : 0 };
   }
-  // 1234567 as 1,234,567, and '' for a figure that was not given.
-  const figure = (v) => (Number.isFinite(v) ? String(v).replace(/^\d+/, (d) => d.replace(/\B(?=(\d{3})+$)/g, ',')) : '');
 
   // ---------- Project name plates ----------
   const PLATE = new Map(PROJECTS.flatMap(([, ...keys], i) => keys.map((k) => [k, i])));
@@ -886,6 +881,20 @@
     const until = known ? ` until about ${hrs(Math.max(...ends), now)}.` : `. When it ends is not known: ${ends.every((e) => Number.isFinite(e)) ? 'it is at or past its expected end' : 'no end was given'}.`;
     return { text: `${names} ${has} the rig's card${until}${lost ? ' No sign of life from it.' : ''}`, meta, off: !!cut, lamp: lost ? 'fail' : 'wait', word: lost ? 'No sign of life' : 'Card in use' };
   }
+  // Is the rig free, in a word and a line, for the LLM tab. It goes by every booking on the Rig tab, any
+  // project's. tone: ok free, '' in use, stop no sign of life, off not known. model: how many of the
+  // model's own sessions run for sure. One that runs with no booking means the bookings don't tell it all.
+  function cardNow(data, at, now, cut, model) {
+    if (!data) return { word: 'No reading', text: cut ? "The rig's bookings could not be read." : 'Not read yet', tone: 'off' };
+    if (cut) return { word: 'Not known', text: "The rig's bookings could not be read just now.", tone: 'off' };
+    const l = rigLine(data, at, now, false);
+    if (l.off) return { word: 'Not known', text: l.text.replace('Not known now. ', ''), tone: 'off' };
+    if (l.word !== 'Card free') return { word: 'In use', text: l.text, tone: l.lamp === 'fail' ? 'stop' : '' };
+    if (model) return { word: 'Not known', text: 'No booking has the card, but a session of the model is running.', tone: 'off' };
+    const beside = rigView(data.lines, now).holders.map((b) => `${b.job} (${pname(b.project)})`);
+    if (!beside.length) return { word: 'Free', text: l.text.replace("The rig's card is free.", 'Nothing is running on it.'), tone: 'ok' };
+    return { word: 'Card free', text: `${listed(beside)} ${beside.length > 1 ? 'run' : 'runs'} without the card.${l.text.replace("The rig's card is free.", '')}`, tone: 'ok' };
+  }
   // res is board_apps' answer, progress and news the other tabs' own reads, cut the tabs whose last
   // read failed. here: rig and rigAt, the Rig tab's read and when, and windows, true on a Windows
   // computer. Gives the sections in Gary's order, each with its rows of ids, how many tiles go across,
@@ -1064,7 +1073,7 @@
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
     cleanArea, areaSort, isStale, pressedAs, progressView, dueText,
     bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, stepsIn, barOf, barWords, jobWaits, agoText, pname, plateOf,
-    llmView, llmLimits, llmOpenText, llmRunningText, figure,
+    llmView, llmRails, llmOpenText, llmRunningText, cardNow,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
     NEWS_STATUS, newsTone, safeLink, sgtDate, newsView, runText,
     NEWS_TOPICS, feederTopic, guessTopic, timeKey, newsTopics,

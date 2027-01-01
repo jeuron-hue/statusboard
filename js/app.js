@@ -7,7 +7,7 @@
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.22.0';
+  const APP_VERSION = '0.23.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -903,55 +903,74 @@
   }
 
   // ---------- LLM tab ----------
-  // The local model's own sessions (Gary, 01/01/27), as Local LLM's page writes them: counts, times and
-  // states, never what a session is about. One table in three sections like the Rig tab's: running on
+  // The local model's own sessions (Gary, 01/01/27), for a quick look: what
+  // runs, since and until when, and how it ended. Its figures are in Local LLM's own page, and what a
+  // session is about never comes here. One table in three sections like the Rig tab's: running on
   // the green screen, then what is open but not running, then the ended ones, folded.
-  const MODEL_COLUMNS = ['Session', 'Model', 'From', 'Started', 'Ended', 'Status', 'Last seen alive', 'Progress', 'Calls', 'Files changed', 'Tokens', 'Token/s'];
+  const MODEL_COLUMNS = ['Session', 'From', 'Started', 'Until or ended', 'Status', 'Last seen alive'];
   let endedOpen = false;
-  function modelRow(s, clock) {
+  function modelRow(s, clock, dead) {
     const small = (words) => el('small', null, words);
-    const began = timeCell('Started', s.start), ended = timeCell('Ended', s.end);
+    const began = timeCell('Started', s.start), ended = s.over ? timeCell('Ended', s.end) : timeCell('Until', s.until);
     const ran = (to) => L.dur(Math.max(0, to - s.start));
     if (!Number.isFinite(s.start)) add(began, el('span', 'muted', s.status === 'queued' ? 'Not yet' : 'Not given'));
     else if (!s.over) add(began, el('small', 'ran', `${ran(clock)} ago`));
     if (s.over && !Number.isFinite(s.end)) add(ended, el('span', 'muted', 'Not given'));
     else if (s.over && Number.isFinite(s.start)) add(ended, el('small', 'ran', `after ${ran(s.end)}`));
+    // The expected end is no promise, and with no fresh list nobody can say whether it was kept.
+    if (Number.isFinite(s.until)) add(ended, el('small', 'ran', dead || s.sign === 'lost' ? 'expected when last seen' : s.until > clock ? `expected, in ${L.dur(s.until - clock)}` : `expected, ${L.dur(clock - s.until)} over`));
     const chip = s.how === 'error' ? 'failed' : s.over || s.status === 'idle' ? 'done' : s.status === 'running' ? 'running' : 'booked';
-    const st = cell('Status', el('span', 'st s-' + chip, s.word), s.status === 'idle' && small('Open, not in use'), s.over && !s.how && small('How was not given'));
+    const st = cell('Status', el('span', 'st s-' + chip, s.word), s.status === 'idle' && small('Open, not in use'), s.over && !s.how && small('How was not given'), s.progress && small(s.progress));
     const words = (td) => { td.className = 'words'; return td; };
-    const word = (label, v) => words(cell(label, v && document.createTextNode(v)));
-    const num = (label, v) => { const td = cell(label, L.figure(v) && document.createTextNode(L.figure(v))); td.className = 'num'; return td; };
     return add(el('tr'),
-      words(cell('Session', el('span', 'job', s.kind), small(s.id))),
-      word('Model', s.model),
+      words(cell('Session', el('span', 'job', s.kind), small([s.id, s.model].filter(Boolean).join(', ')))),
       words(cell('From', document.createTextNode(s.device || s.who), s.device && s.who && s.who !== s.device && small(s.who))),
       began, ended, words(st),
-      s.sign ? aliveCell({ kind: s.sign, ts: s.ts, silent: 'Not known now' }, clock) : cell('Last seen'),
-      word('Progress', s.progress),
-      num('Calls', s.calls), num('Files changed', s.files), num('Tokens', s.tokens), num('Token/s', s.speed));
+      s.sign ? aliveCell({ kind: s.sign, ts: s.ts, silent: 'Not known now' }, clock) : cell('Last seen'));
   }
   function modelTable(v, clock) {
     const { section, says, fold } = tableParts(MODEL_COLUMNS.length);
     const running = section('m-running', 'Running', v.has ? L.llmRunningText(v) : 'not known');
     if (v.dead) running.className = 'off';
     if (!v.running.length) says(running, !v.has ? 'No list from the rig yet.' : v.quiet ? 'Nothing was running when the list last came.' : 'Nothing is running now.');
-    v.running.forEach((s) => add(running, modelRow(s, clock)));
+    v.running.forEach((s) => add(running, modelRow(s, clock, v.dead)));
     const tbl = add(el('table', 'stack'), add(el('thead'), add(el('tr'), ...MODEL_COLUMNS.map((h) => el('th', null, h)))), running);
     if (!v.has) return tbl;
     const open = section('m-open', 'Waiting or idle', L.llmOpenText(v.open) || 'none');
     if (!v.open.length) says(open, v.quiet ? 'None was open when the list last came.' : 'No other session is open.');
-    v.open.forEach((s) => add(open, modelRow(s, clock)));
+    v.open.forEach((s) => add(open, modelRow(s, clock, v.dead)));
     add(tbl, open);
     if (!v.ended.length && !v.more) return tbl;
     const [head, done] = fold('m-ended', 'Ended', `${v.ended.length}${v.errors ? `, ${v.errors} with an error` : ''}`, null, endedOpen, (o) => { endedOpen = o; });
-    v.ended.forEach((s) => add(done, modelRow(s, clock)));
+    v.ended.forEach((s) => add(done, modelRow(s, clock, v.dead)));
     if (v.more) says(done, `${v.more} more not shown, since the list is full.`);
     return add(tbl, head, done);
   }
-  // The model's limits (Gary, 01/01/27: "combine these?"), as Local LLM's page last wrote them. Shown
-  // only: they are switched on the rig. With no fresh word from the rig none reads on or off.
-  function limitsTable(m) {
-    const known = m.state === 'known', tbl = el('table', known ? 'limits' : 'limits off'), body = el('tbody');
+  // Is this browser the rig's own? No page can tell by itself: his laptop is a Windows computer too. So
+  // he says it once, with a button that only Windows browsers show, and it is kept in this browser only.
+  // Nothing secret hangs on it.
+  const RIG_MARK = 'statusboard-this-is-the-rig';
+  const onRig = () => { try { return L.onWindows(navigator.userAgent) && window.localStorage.getItem(RIG_MARK) === 'yes'; } catch (e) { return false; } };
+  function markRig(yes) {
+    try { if (yes) window.localStorage.setItem(RIG_MARK, 'yes'); else window.localStorage.removeItem(RIG_MARK); } catch (e) { /* not kept: it asks again */ }
+    if (modelData) delete modelData.rails;
+    drawModel();
+    const to = $(yes ? 'm-rig-no' : 'm-rig-yes');
+    if (to) to.focus();
+    const read = () => (busy ? setTimeout(read, 300) : load());
+    if (yes) read();
+  }
+  function rigButton(id, words, yes) {
+    const b = el('button', 'btn', words);
+    b.type = 'button';
+    b.id = id;
+    b.addEventListener('click', () => markRig(yes));
+    return b;
+  }
+  // The model's rails as Local LLM's page last wrote them, on the rig only. Shown only: the switches come
+  // with Local LLM's UI-6. With no fresh word from the rig none reads on or off.
+  function railsTable(m) {
+    const known = m.state === 'known', tbl = el('table', known ? 'rails' : 'rails off'), body = el('tbody');
     m.rows.forEach((r) => {
       const word = r.on === null ? 'Not given' : r.on ? 'On' : 'Off';
       const st = cell('State', known ? el('span', 'st ' + (r.on === null ? 's-cancelled' : r.on ? 's-running' : 's-off'), word) : el('span', 'al a-quiet', 'Not known'));
@@ -959,26 +978,27 @@
       if (!known && r.on !== null) add(st, el('small', null, `Was ${word.toLowerCase()}`));
       const name = el('th', null, r.name);
       name.scope = 'row';
-      const tr = add(el('tr'), name, st);
-      // A value says what holds now, so it goes when that is not known, and says "if on" when it is off.
-      r.values.forEach((v) => { const td = cell('', v && known && document.createTextNode(v), v && known && !r.on && el('small', null, 'if on')); td.className = 'num'; add(tr, td); });
-      add(body, tr);
+      add(body, add(el('tr'), name, st));
     });
-    return add(tbl, add(el('thead'), add(el('tr'), ...['Limit', 'State', ...m.kinds].map((h) => el('th', null, h)))), body);
+    return add(tbl, add(el('thead'), add(el('tr'), el('th', null, 'Rail'), el('th', null, 'State'))), body);
   }
-  function drawLimits(v) {
-    const m = L.llmLimits(modelData, v), box = clear($('m-limits'));
-    if (!modelData) return;
-    const line = (words) => add(box, el('p', 'fresh', words));
-    add(box, el('h2', 'y-h', 'Limits'));
-    if (m.state === 'never') { line("The rig sends no limits now, so the board can't tell which are on."); return; }
+  function drawRails(v) {
+    const box = clear($('m-rails'));
+    if (!modelData || !L.onWindows(navigator.userAgent)) return;
+    const line = (words, ...more) => add(box, add(el('p', 'fresh', words), ...more));
+    if (!onRig()) { line('The rails show on the rig only. ', rigButton('m-rig-yes', 'This is the rig', true)); return; }
+    add(box, el('h2', 'y-h', 'Rails'));
+    const last = () => line('This browser is marked as the rig. ', rigButton('m-rig-no', 'Not the rig', false));
+    if (!('rails' in modelData)) { line(cut.llm ? 'Could not be read just now.' : 'Loading.'); last(); return; }
+    const m = L.llmRails(modelData, v);
+    if (m.state === 'never') { line("The rig sends no rails now, so the board can't tell which are on."); last(); return; }
     line(m.state === 'known'
       ? `${m.on} on, ${m.off} off${m.missing ? `, ${m.missing} not given` : ''}. Written on the rig ${L.dt(m.written)}.`
       : `Not known now. Last written on the rig ${L.dt(m.written)}, and Local LLM's page writes them every 5 minutes while it runs.`);
-    add(box, limitsTable(m));
+    add(box, railsTable(m));
     if (m.always && m.state === 'known') line(`Always on: ${m.always.replace(/^always on:? */i, '')}`);
     if (m.other) line(`The rig names ${m.other} more that this board doesn't know yet.`);
-    line("This only shows them. They are switched on the rig, in Local LLM's own page.");
+    last();
   }
   function drawModel() {
     const now = Date.now();
@@ -986,10 +1006,13 @@
     const clock = v.readAt + (Number.isFinite(modelAt) ? now - modelAt : 0);
     const on = v.running.filter((s) => s.sign !== 'lost'), off = lamp('', v.dead);
     const place = (s) => [s.id, s.device].filter(Boolean).join(', ');
+    const until = on.length === 1 && on[0].until > clock ? `until about ${L.hrs(on[0].until, now)}` : '';
+    const rig = L.cardNow(rigData, rigAt, now, cut.rig, v.dead ? 0 : on.length);
     const first = !v.has ? ['No reading', 'No list yet', off] : v.quiet ? ['Not known', `List last came ${L.hrs(v.sent, now)}`, off]
       : v.lost ? [on.length ? `${on.length} running` : 'Not known', `${v.lost} with no sign of life`, 'r-stop']
-        : [on.length === 1 ? on[0].kind : on.length ? `${on.length} sessions` : 'None', on.length ? on.map(place) : 'No session running', v.dead ? off : on.length ? 'r-ok' : ''];
+        : [on.length === 1 ? on[0].kind : on.length ? `${on.length} sessions` : 'None', on.length ? [...on.map(place), until].filter(Boolean) : 'No session running', v.dead ? off : on.length ? 'r-ok' : ''];
     add(clear($('m-readouts')),
+      readout('The rig', rig.word, rig.text, { ok: 'r-ok', stop: 'r-stop', off: 'r-off' }[rig.tone] || ''),
       readout('Running now', ...first),
       readout('Waiting or idle', v.has ? String(v.open.length) : 'No reading', v.has ? L.llmOpenText(v.open) || 'No other open' : 'No list yet', off),
       readout('Last ended', !v.has ? 'No reading' : v.last ? v.last.word : 'None', !v.has ? 'No list yet' : v.last ? `${v.last.kind}${Number.isFinite(v.last.end) ? `, ${L.hrs(v.last.end, now)}` : ''}` : 'None on the list', off));
@@ -1004,17 +1027,17 @@
 
     const box = clear($('m-note'));
     const note = (stamp, words) => add(box, add(el('div', 'note'), el('span', 'stamp', stamp), el('p', null, words)));
-    if (modelData && !v.has) note('Nothing here yet', "The rig has not sent this list yet, so the board can't tell whether the model is in use. It fills once two things are on the rig: the new sender, and UI-6 of Local LLM's page, which writes a file for each session.");
+    if (modelData && !v.has) note('Nothing here yet', "The rig has not sent this list yet, so the board can't tell what the model itself is doing. It comes with UI-6 of Local LLM's page, which writes a file for each session. Whether the rig is free goes by the bookings, not by this list.");
     else if (v.quiet) note('List stopped', `This list last came ${L.dt(v.sent)}, and it should come every 5 minutes. The PC may be asleep or offline, or only this list has stopped, so the board can't tell what the model is doing now.`);
-    if (v.unread) note('Not read', `${v.unread} file${v.unread === 1 ? '' : 's'} could not be read at the last send. A session may be missing here, or a session or limit may show an old state.`);
-    drawLimits(v);
+    if (v.unread) note('Not read', `${v.unread} file${v.unread === 1 ? '' : 's'} could not be read at the last send. A session may be missing here, or something here may show an old state.`);
+    drawRails(v);
 
     const table = $('m-table');
     const focused = document.activeElement && document.activeElement.id === 'm-ended-sum';
     clear(table);
     if (!modelData) { if (!cut.llm) add(table, el('p', 'empty', 'Loading.')); return; }
     add(table, modelTable(v, clock));
-    if (v.has) add(table, el('p', 'fresh', "Last seen alive means the session was open then, not that it is getting anywhere. The figures are the session's own count at that time. What a session is about never comes here."));
+    if (v.has) add(table, el('p', 'fresh', "Last seen alive means the session was open then, not that it is getting anywhere. Tokens, speed and the rest are in Local LLM's own page."));
     if (focused && $('m-ended-sum')) $('m-ended-sum').focus();
   }
 
@@ -1210,7 +1233,7 @@
     busy = true;
     const before = arranged, drops = pressed;
     try {
-      const [p, r, n, y, a, m] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay'), rpc('board_apps'), rpc('board_llm')]);
+      const [p, r, n, y, a, m] = await Promise.allSettled([rpc('board_progress'), rpc('board_rig'), rpc('board_news'), rpc('board_relay'), rpc('board_apps'), rpc('board_llm', { p_rails: onRig() })]);
       if ([p, r, n].some((x) => x.status === 'rejected' && notAllowed(x.reason))) { await refused(); return; }
       Object.assign(cut, { progress: p.status !== 'fulfilled', rig: r.status !== 'fulfilled', news: n.status !== 'fulfilled', relay: y.status !== 'fulfilled', apps: a.status !== 'fulfilled', llm: m.status !== 'fulfilled' });
       // A read that set out before Drop or Done was kept has the old cards in it, and the answer to the press was newer.
