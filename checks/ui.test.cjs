@@ -1778,6 +1778,30 @@ test('Rig tab: a chat has the baton until the minutes he has set after the last 
   });
 });
 
+test("Rig tab: a chat whose booked end is pushed back keeps its first start, and its bar doesn't begin again", () => {
+  const now = Date.now(), ses = mSession(now), m = mTime(now), x = { project: 'localllm', job: 'ui-chat-x', holds: ['gpu', '8080'] };
+  const push = (ts, eta) => ({ ...x, event: 'start', ts: m(ts), planned_start: m(-95), eta_end: m(eta) });
+  const data = modelRig(now, [...mBook(now)('localllm', 'ui-chat-x', -95, -35), push(-65, -5), push(-35, 25)], []);
+  return page({ signedIn: true, data }, async ({ d }) => {
+    const begun = (r) => assert.ok(r.Started.endsWith(`${L.hstr(now - 95 * 60e3)} hrs`), r.Started);
+    let rows = rigCells(d, 'r-baton');
+    assert.equal(rows.length, 1);
+    begun(rows[0]);
+    assert.match(rows[0]['Free in'], /^(24|25) min$/);
+    assert.match(rows[0].Job, /^ui-chat-x 1 h 35 min of the 2 h booked Time, not work done/);
+
+    data.llm.sessions = [ses('ui-chat-x', 'chat', 'running', { quiet_min: 15 })]; // the same once the model's own list comes
+    await reread(d);
+    rows = rigCells(d, 'r-baton');
+    begun(rows[0]);
+    assert.equal(rows[0]['Free in'], 'Not fixed');
+
+    data.llm.sessions = [ses('ui-chat-x', 'task', 'waiting')]; // its booking runs on, so nothing in Baton says it waits
+    await reread(d);
+    assert.equal(rigCells(d, 'r-baton')[0].Status, 'Running');
+  });
+});
+
 test('Rig tab: a task shows its steps and when it is expected to end, and one that gave the rig away waits in Queued', () => {
   const now = Date.now(), ses = mSession(now), book = mBook(now), m = mTime(now), hrs = (min) => `${L.hstr(now + min * 60e3)} hrs`;
   const data = modelRig(now, book('localllm', 'ui-task-9', -70, 60), [ses('ui-task-9', 'task', 'running', { progress: '3 of 9 steps', until: m(41) }), ses('ui-chat-gone', 'chat', 'idle')]);

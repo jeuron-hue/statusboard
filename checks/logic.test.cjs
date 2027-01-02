@@ -111,6 +111,29 @@ test('rig statuses', () => {
   assert.equal(v.freeAt, NOW + 14 * L.HOUR);
 });
 
+test('a later start line moves the expected end, never the start, unless the job was started again', () => {
+  const x = { project: 'localllm', job: 'sample', holds: ['gpu', '8080'] }, ids = (v) => v.shown.map((b) => [b.status, b.started - NOW, b.eta - NOW]);
+  const start = (ts, planned, eta) => ({ ...x, event: 'start', ts: iso(ts), planned_start: planned === undefined ? undefined : iso(planned), eta_end: iso(eta) });
+  const first = [{ ...x, event: 'claim', ts: iso(-3.1), planned_start: iso(-3), eta_end: iso(-2) }, start(-3, -3, -2)], pushed = [...first, start(-2.5, -3, -1), start(-0.2, -3, 0.5)];
+  // pushed back twice: one booking, its first start, its newest end, so it is not stale and not late
+  let v = L.rigView(pushed, NOW);
+  assert.deepEqual(ids(v), [['running', -3 * L.HOUR, 0.5 * L.HOUR]]);
+  assert.deepEqual([L.freeIn(v.shown[0], NOW), v.freeAt], [['30 min', ''], NOW + 0.5 * L.HOUR]);
+  // late and stale go by that newest end
+  assert.equal(L.freeIn(L.rigView(pushed, NOW + L.HOUR).shown[0], NOW + L.HOUR)[1], '30 min late');
+  assert.deepEqual([1.4, 1.6].map((h) => L.rigView(pushed, NOW + h * L.HOUR).shown[0].status), ['running', 'stale']);
+  // over: its actual time runs from the first start
+  v = L.rigView([...pushed, { ...x, event: 'end', ts: iso(-0.1), planned_start: iso(-0.1), eta_end: iso(-0.1), rc: 0 }], NOW);
+  assert.deepEqual([v.finished.length, v.finished[0].started, v.finished[0].ended], [1, NOW - 3 * L.HOUR, NOW - 0.1 * L.HOUR]);
+  // it never got an end line and is started again under the same name, with a claim before it or without: the new start
+  const again = { ...x, event: 'claim', ts: iso(-0.6), planned_start: iso(-0.5), eta_end: iso(1) };
+  for (const lines of [[...pushed, start(-0.5, -0.5, 1)], [...pushed, again, start(-0.5, -0.5, 1)]]) assert.deepEqual(ids(L.rigView(lines, NOW)), [['running', -0.5 * L.HOUR, L.HOUR]]);
+  assert.deepEqual(ids(L.rigView([...pushed, start(-0.5, -0.5, 1), start(-0.1, -0.5, 2)], NOW)), [['running', -0.5 * L.HOUR, 2 * L.HOUR]]); // and that one pushed back
+  // no planned start, one that is no time, or one ahead of the line: the line's own time
+  for (const odd of [undefined, 1]) assert.deepEqual(ids(L.rigView([first[0], start(-0.5, odd, 1)], NOW)), [['running', -0.5 * L.HOUR, L.HOUR]]);
+  assert.deepEqual(ids(L.rigView([first[0], { ...start(-0.5, 0, 1), planned_start: 'soon' }], NOW)), [['running', -0.5 * L.HOUR, L.HOUR]]);
+});
+
 test('rig needs you: approve until approved, start until started', () => {
   let v = L.rigView(RIG, NOW);
   assert.deepEqual(v.needs.map((b) => b.job), ['chest-b02']);
@@ -1001,6 +1024,8 @@ test('until when: a chat in use has no end, a quiet one lets go after the minute
   assert.deepEqual(say({ until: mAt(41) }), ['Running', 'Has the rig until about T', 41]);
   assert.deepEqual(say({ until: mAt(-1) })[1], 'Was expected to end about T');
   assert.deepEqual(say({}), ['Running', '', NaN]);
+  // in the baton nothing reads as waiting: the booking's own word stands until the session's next line
+  for (const status of ['waiting', 'queued']) assert.deepEqual([say({ status }), say({ status, until: mAt(30) })], [['', '', NaN], ['', '', 30]]);
   // not known now: nothing is said as if it were
   assert.deepEqual(say({ kind: 'chat', status: 'idle', until: mAt(5), last_seen: mAt(-20) }), ['', 'Quiet when last seen, expected until T', NaN]);
   assert.deepEqual(say({ until: mAt(5) }, -30), ['', 'Running when last seen, expected until about T', NaN]);
