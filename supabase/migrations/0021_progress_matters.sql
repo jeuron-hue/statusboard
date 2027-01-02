@@ -22,7 +22,7 @@
 --   * Presses stay in board.progress_drops, one row for each text, with two columns more: the chat, and the
 --     project where a card is for several. The same text sent again after a press stays off the lists,
 --     whichever chat sends it and whichever way.
---   * No row is changed or removed here.
+--   * No row is changed or removed here. Applied 02/01/27, before the page of v0.25.0 went live.
 begin;
 
 -- A project's name as it is compared: letters and digits only, so capitals, spaces and brackets don't count.

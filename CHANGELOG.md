@@ -2,7 +2,7 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
-## v0.25.0, 02/01/27 2059 hrs, Progress tab
+## v0.25.0, 02/01/27 2100 hrs, Progress tab
 - One card for each project, with several matters on it. Each matter has its text, whose move it is, its date, the name of the chat that wrote it, and its own Done and Drop.
 - Done or Drop takes off that matter only. The others on the card stay.
 - A card stands in the list by its most pressing matter that is yours. Matters that need you are lit amber, the rest stay plain.
@@ -11,7 +11,7 @@ Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes".
 - A matter that its chat has not sent again for 2 days says how old it is. One you marked done folds under Show earlier after a week, also when its chat never reads it.
 - On the Apps tab, a tile with a Progress card shows its first matter and how many more there are.
 - Chats write with one new call that finds the card by the project's name, and its answer tells them what you pressed. Cards written the old way look as before.
-- Database: migration 0021 (two new tables, two new columns, nothing removed).
+- Database: migration 0021 (two new tables, two new columns, nothing removed). It is applied.
 
 ## v0.24.2, 02/01/27 1143 hrs, Rig tab
 - A chat of the rig's own model keeps its first start time when its booked end is pushed back, so its time no longer begins again at each push. Free in, late and the end go by the newest booked end, as before. A job that never ended and is started again under the same name shows the new start.
