@@ -268,13 +268,14 @@ begin
       order by d.seen_at is not null, d.at desc, d.id desc)
     into v_pressed from board.progress_drops d where d.id = any (v_tell);
 
-  -- 5. This list in place of what these chats had. The small text of an old line is always told, since the
-  -- old way put other matters in there.
-  select json_agg(json_build_object('text', g.words, 'detail', nullif(g.detail, ''), 'chat', g.chat) order by g.updated_at desc) into v_removed
-    from (select m.words, m.detail, m.project, m.chat, m.updated_at from board.progress_matters m where m.card = v_card and m.project = v_label and board.notice_key(m.chat) = any (v_names)
-          union all select p.next, p.detail, null, p.source, p.updated_at where v_old and (p.next <> '' or p.detail <> '')) g
-   where (g.project is null and g.detail <> '') or (not board.notice_key(g.words) = any (v_keys)
-     and not exists (select 1 from board.progress_drops d where d.card = v_card and not d.put_back and d.project = coalesce(g.project, '') and board.notice_key(d.words) = board.notice_key(g.words)));
+  -- 5. This list in place of what these chats had. What goes off with no word from him is told, and the small
+  -- text of an old line always, since the old way put other matters in there.
+  select json_agg(json_build_object('text', case when g.news then g.words end, 'detail', nullif(g.detail, ''), 'chat', g.chat) order by g.updated_at desc) into v_removed
+    from (select o.*, not board.notice_key(o.words) = any (v_keys) and not exists (select 1 from board.progress_drops d where d.card = v_card and not d.put_back
+                   and d.project = o.project and board.notice_key(d.words) = board.notice_key(o.words)) as news
+            from (select m.words, m.detail, m.project, m.chat, m.updated_at, false as old from board.progress_matters m where m.card = v_card and m.project = v_label and board.notice_key(m.chat) = any (v_names)
+                  union all select p.next, p.detail, '', p.source, p.updated_at, true where v_old and (p.next <> '' or p.detail <> '')) o) g
+   where g.news or (g.old and g.detail <> '');
   select string_agg('"' || btrim(x) || '"', ', ') into v_unknown from unnest(coalesce(matters_put.takes_over, '{}')) x
    where board.notice_key(x) <> '' and board.notice_key(x) <> board.notice_key(p.source)
      and not exists (select 1 from board.progress_matters m where m.card = v_card and m.project = v_label and board.notice_key(m.chat) = board.notice_key(x))
