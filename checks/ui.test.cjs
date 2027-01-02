@@ -1,6 +1,6 @@
 // Page test: loads index.html in jsdom with a fake Supabase client, signs in, and checks
 // what each tab shows. No network: the fake answers the seven board_* reads and the three writes,
-// board_apps_arrange, board_drop, board_done and board_drop_back. Dragging itself needs a real browser: here the arrow keys do the moving.
+// board_apps_arrange, board_press and board_drop_back. Dragging itself needs a real browser: here the arrow keys do the moving.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,16 +39,21 @@ function sampleData(now) {
 // A time as the page writes it, in Singapore.
 const L8 = (ms) => { const p = new Date(ms + 8 * H).toISOString(); return `${p.slice(8, 10)}/${p.slice(5, 7)}/${p.slice(2, 4)} ${p.slice(11, 13)}${p.slice(14, 16)} hrs`; };
 
-// What migrations 0015 and 0016 do with a press, in short. A press is seen when a test sets seen_at on it.
+// What the board does with a press, in short (migrations 0015, 0016, 0021). It is seen when a test sets seen_at on it.
 let dropId = 0;
 function press(cards, name, args) {
-  if (name !== 'board_drop_back') {
-    const c = cards.find((x) => x.id === args.p_card);
-    if (!c || c.next !== args.p_next) return false;
-    c.drops = [{ id: ++dropId, words: c.next, source: c.source || '', at: new Date().toISOString(), done: name === 'board_done', put_back: false, seen_by: null, seen_at: null, on_card: true }, ...(c.drops || [])];
+  if (name === 'board_press') {
+    const c = cards.find((x) => x.id === args.p_card), m = c && (c.matters || []).find((x) => x.text === args.p_text && (x.project || '') === args.p_project);
+    if (!c || (!m && (args.p_project || c.next !== args.p_text))) return false;
+    const x = { id: ++dropId, words: args.p_text, project: args.p_project, source: (m ? m.chat : c.source) || '', at: new Date().toISOString(), done: args.p_done, put_back: false, seen_by: null, seen_at: null, on_card: true };
+    if (m) m.press = x.id;
+    c.drops = [x, ...(c.drops || [])];
     return true;
   }
-  cards.forEach((c) => { c.drops = (c.drops || []).flatMap((x) => (x.id !== args.p_id ? [x] : x.seen_at ? [{ ...x, id: ++dropId, put_back: true, seen_by: null, seen_at: null }] : [])); });
+  cards.forEach((c) => {
+    (c.matters || []).forEach((m) => { if (m.press === args.p_id) m.press = null; });
+    c.drops = (c.drops || []).flatMap((x) => (x.id !== args.p_id ? [x] : x.seen_at ? [{ ...x, id: ++dropId, put_back: true, seen_by: null, seen_at: null }] : []));
+  });
   return true;
 }
 function fakeSupabase(opts) {
@@ -82,7 +87,7 @@ function fakeSupabase(opts) {
         opts.data.apps = { ...opts.data.apps, layout: JSON.parse(JSON.stringify(args.p_layout)) };
         return { data: opts.data.apps.layout, error: null };
       }
-      if (name === 'board_drop' || name === 'board_done' || name === 'board_drop_back') {
+      if (name === 'board_press' || name === 'board_drop_back') {
         calls.press.push({ ...args }); calls.pressed.push(name);
         if (opts.press) { const answer = await opts.press(name, args); if (answer) return answer; }
         return { data: { ok: press(opts.data.progress, name, args), cards: JSON.parse(JSON.stringify(opts.data.progress)) }, error: null };
@@ -213,13 +218,13 @@ test('Drop: the notice moves to the Dropped section and counts nowhere', () => {
     // Done and Drop on each live card, none on an idle one
     assert.deepEqual([...d.querySelectorAll('#p-live .acts button')].map((b) => b.id), ['done-jobhunt', 'drop-jobhunt', 'done-weather', 'drop-weather', 'done-localllm', 'drop-localllm']);
     assert.equal(d.querySelectorAll('#p-idle button').length, 0);
-    assert.equal(d.getElementById('drop-jobhunt').getAttribute('aria-label'), 'Drop the notice of Job hunt');
+    assert.equal(d.getElementById('drop-jobhunt').getAttribute('aria-label'), 'Drop: Job hunt, Reply to recruiter');
     assert.match(text(d.getElementById('a-list')), /Needs you/);
     d.getElementById('drop-jobhunt').click();
     assert.equal(text(d.getElementById('drop-jobhunt')), 'Dropping');
     assert.ok([...d.querySelectorAll('#p-live .acts button')].every((b) => b.disabled)); // one at a time
     await settle();
-    assert.deepEqual(calls.press, [{ p_card: 'jobhunt', p_next: 'Reply to recruiter' }]);
+    assert.deepEqual(calls.press, [{ p_card: 'jobhunt', p_project: '', p_text: 'Reply to recruiter', p_done: false }]);
     assert.deepEqual(areas(d, 'p-live'), ['Weather', 'Local LLM']);
     assert.deepEqual(areas(d, 'p-dropped'), ['Job hunt']);
     assert.equal(text(d.getElementById('p-dropped-h')), 'Dropped (1)');
@@ -332,14 +337,14 @@ test('Done: the notice moves to a section of its own, apart from Dropped, and co
   const data = dropData();
   return page({ signedIn: true, data, tab: 'progress' }, async ({ d, calls }) => {
     const b = d.getElementById('done-jobhunt');
-    assert.equal(b.getAttribute('aria-label'), 'Mark the notice of Job hunt as done');
+    assert.equal(b.getAttribute('aria-label'), 'Mark as done: Job hunt, Reply to recruiter');
     // the way in, Done beside it, Drop at the far end
     assert.deepEqual([...b.parentElement.children].map((x) => x.id.replace('-jobhunt', '')).filter((x) => x !== 'go'), ['done', 'drop']);
     b.click();
     assert.equal(text(d.getElementById('done-jobhunt')), 'Saving');
     assert.ok([...d.querySelectorAll('#p-live .acts button')].every((x) => x.disabled));
     await settle();
-    assert.deepEqual([calls.pressed, calls.press], [['board_done'], [{ p_card: 'jobhunt', p_next: 'Reply to recruiter' }]]);
+    assert.deepEqual([calls.pressed, calls.press], [['board_press'], [{ p_card: 'jobhunt', p_project: '', p_text: 'Reply to recruiter', p_done: true }]]);
     assert.deepEqual([areas(d, 'p-live'), areas(d, 'p-done'), areas(d, 'p-dropped')], [['Weather', 'Local LLM'], ['Job hunt'], []]);
     assert.equal(text(d.getElementById('p-done-h')), 'Done (1)');
     assert.equal(d.getElementById('p-dropped-wrap').hidden, true);
@@ -403,6 +408,69 @@ test('Done: a press that is not kept leaves the card and says so', () => {
     assert.match(text(cardsIn(d, 'p-live')[0]), /Something new .* Not marked done: this card has just changed\. Read it again first\./);
     assert.equal(d.getElementById('p-done-wrap').hidden, true);
     assert.equal(d.activeElement.id, 'done-jobhunt');
+  });
+});
+
+// One card with four matters of three chats, one of them a line written the old way.
+const manyData = () => {
+  const data = dropData(), at = new Date(Date.now() - H).toISOString(), old = new Date(Date.now() - 74 * H).toISOString();
+  const m = (id, text, over) => ({ id, old: false, text, detail: '', project: '', chat: 'Chat 50', whose: 'gary', state: 'needs_you', due: null, updated_at: at, press: null, ...over });
+  Object.assign(data.progress[1], { matters: [
+    m(0, 'Reply to recruiter', { old: true, chat: 'morning brief', detail: 'Another matter stands here' }),
+    m(7, 'Pick a <b>sample</b> day', { due: '2027-01-15', project: 'Filter' }),
+    m(8, 'The sample runs go on', { chat: 'Chat 49', whose: 'claude', state: 'on_track', updated_at: old }),
+    m(9, 'The sample key is missing', { whose: 'claude', state: 'blocked' })] });
+  return data;
+};
+
+test('several matters on a card: each with its chat and its own Done and Drop, and a press leaves the others', () => {
+  const data = manyData();
+  return page({ signedIn: true, data, tab: 'progress' }, async ({ d, calls }) => {
+    const card = () => cardsIn(d, 'p-live')[0], parts = () => [...card().querySelectorAll('.matter')];
+    assert.equal(card().className, 'row many');
+    assert.deepEqual(parts().map((x) => x.className), ['matter needs_you', 'matter needs_you', 'matter blocked', 'matter on_track old']);
+    assert.match(text(card()), /^Job hunt Needs you Filter Pick a <b>sample<\/b> day Your move Due 15\/01\/27 Updated .* by Chat 50 Done Drop Reply to recruiter Another matter stands here Your move Updated .* by morning brief Done Drop The sample key is missing Blocked Claude's move .* by Chat 50 Done Drop The sample runs go on Claude's move Updated .*, 3 d ago by Chat 49 Done Drop$/);
+    assert.equal(d.querySelector('#p-live b'), null);
+    assert.ok(card().querySelector('.ptag.k6')); // Filter's own plate
+    assert.deepEqual([...card().querySelectorAll('.did')].map((b) => [b.id, b.getAttribute('aria-label')]), [['done-jobhunt-7', 'Mark as done: Job hunt, Pick a <b>sample</b> day'],
+      ['done-jobhunt', 'Mark as done: Job hunt, Reply to recruiter'], ['done-jobhunt-9', 'Mark as done: Job hunt, The sample key is missing'], ['done-jobhunt-8', 'Mark as done: Job hunt, The sample runs go on']]);
+    assert.match(text(d.getElementById('p-readouts')), /^Needs you 2 Job hunt Blocked 2 Job hunt and 1 other project Next date 15\/01\/27 Job hunt/);
+    assert.equal(text(d.getElementById('count-progress')), '2');
+    assert.match(text(d.getElementById('a-list')), /Needs you Filter: Pick a <b>sample<\/b> day 3 more on the Progress card, /);
+
+    d.getElementById('done-jobhunt-7').click();
+    await settle();
+    assert.deepEqual(calls.press, [{ p_card: 'jobhunt', p_project: 'Filter', p_text: 'Pick a <b>sample</b> day', p_done: true }]);
+    assert.deepEqual(parts().map((x) => x.querySelector('.did').id), ['done-jobhunt', 'done-jobhunt-9', 'done-jobhunt-8']);
+    assert.match(text(cardsIn(d, 'p-done')[0]), /^Job hunt Not seen yet Filter Pick a <b>sample<\/b> day Done .* Posted by Chat 50 Put back$/);
+    assert.equal(text(d.getElementById('count-progress')), '1');
+    assert.match(text(d.getElementById('a-list')), /Needs you Reply to recruiter 2 more on the Progress card, /);
+    d.getElementById('p-undo').click();
+    await settle();
+    assert.equal(parts().length, 4);
+    assert.equal(d.activeElement.id, 'done-jobhunt-7');
+
+    // one left: the card is that matter. None left: the card is only under Done and Dropped
+    for (const id of ['drop-jobhunt-7', 'done-jobhunt', 'done-jobhunt-8']) { d.getElementById(id).click(); await settle(); }
+    const left = d.getElementById('done-jobhunt-9').closest('.row');
+    assert.deepEqual([left.className, text(left.querySelector('.next'))], ['row blocked', 'The sample key is missing']);
+    d.getElementById('done-jobhunt-9').click();
+    await settle();
+    assert.deepEqual([areas(d, 'p-live'), areas(d, 'p-done').length, areas(d, 'p-dropped')], [['Weather', 'Local LLM'], 3, ['Job hunt']]);
+    assert.equal([...d.querySelectorAll('#p-idle .name')].some((n) => text(n) === 'Job hunt'), false);
+  });
+});
+
+test('several matters: a press that is not kept says so on its own matter', () => {
+  const data = manyData();
+  return page({ signedIn: true, data, tab: 'progress' }, async ({ d }) => {
+    data.progress[1].matters[1].text = 'Other words';
+    d.getElementById('done-jobhunt-7').click();
+    await settle();
+    const [first, second] = d.querySelectorAll('#p-live .row.many .matter');
+    assert.match(text(first), /Other words .* Not marked done: this card has just changed\. Read it again first\./);
+    assert.equal(second.querySelector('.err'), null);
+    assert.equal(d.activeElement.id, 'done-jobhunt-7');
   });
 });
 

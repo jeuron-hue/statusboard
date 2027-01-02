@@ -32,7 +32,7 @@ test('progress sort: state, then nearest due, then order', () => {
   assert.deepEqual(v.idle.map((r) => r.id), ['d', 'f']); // unknown state counts as idle
   assert.equal(v.needs.length, 2);
   assert.equal(v.blocked.length, 1);
-  assert.equal(v.next.id, 'c');
+  assert.equal(v.next.area.id, 'c');
 });
 
 test('a dropped notice is in no list or count but Dropped, until its card has other words', () => {
@@ -45,7 +45,7 @@ test('a dropped notice is in no list or count but Dropped, until its card has ot
     card('g', 'on_track', undefined), card('h', 'on_track', [null, { id: 'x' }]),
   ], NOW);
   assert.deepEqual(v.live.map((r) => r.id), ['d', 'e', 'f', 'g', 'h']);
-  assert.deepEqual([v.needs.map((r) => r.id), v.blocked, v.idle, v.next.id], [['d'], [], [], 'd']);
+  assert.deepEqual([v.needs.map((m) => m.area.id), v.blocked, v.idle, v.next.area.id], [['d'], [], [], 'd']);
   // newest first; one put back is listed only while the card lacks its words
   assert.deepEqual(v.dropped.map((x) => x.area.id), ['b', 'c', 'a', 'd', 'f']);
   assert.equal(v.count, 8);
@@ -58,20 +58,57 @@ test('done is listed apart from dropped, and folds once it is over', () => {
   const v = L.progressView([card('a', press(1, { on_card: true, ...seen })), card('b', press(2)), card('c', press(3, seen), press(4, { done: false, ...seen })),
     card('d', press(5, { put_back: true })), card('e', press(6, { put_back: true, on_card: true }))], NOW);
   const ids = (rows) => rows.map((x) => x.id);
-  assert.deepEqual(v.needs.map((r) => r.id), ['b', 'c', 'd', 'e']);
+  assert.deepEqual(v.needs.map((m) => m.area.id), ['b', 'c', 'd', 'e']);
   assert.deepEqual([ids(v.done), ids(v.doneNow), ids(v.doneOver), ids(v.dropped)], [[1, 2, 3, 5], [1, 2, 5], [3], [4]]);
-  assert.equal(L.pressedAs(L.cleanArea(card('a', press(1, { on_card: true })))).done, true);
+  assert.equal(L.cleanArea(card('a', press(1, { on_card: true }))).pressed.done, true);
+  // a week old: its chat may be closed, so it no longer waits in view for that
+  const week = L.progressView([card('a', press(1, { on_card: true, at: iso(-169) })), card('b', press(2, { at: iso(-167) }))], NOW);
+  assert.deepEqual([ids(week.doneNow), ids(week.doneOver)], [[2], [1]]);
   // a board from before migration 0016 gives no done: then it is a drop
   assert.equal(L.cleanArea(card('a', { id: 1, words: 'w', on_card: true })).drops[0].done, false);
 });
 
-test('stale after 2 days, never for idle', () => {
-  const old = L.cleanArea({ id: 'x', state: 'on_track', updated_at: iso(-49) });
-  const fresh = L.cleanArea({ id: 'y', state: 'on_track', updated_at: iso(-47) });
-  const idle = L.cleanArea({ id: 'z', state: 'idle', updated_at: iso(-200) });
-  assert.equal(L.isStale(old, NOW), true);
-  assert.equal(L.isStale(fresh, NOW), false);
-  assert.equal(L.isStale(idle, NOW), false);
+test('stale: a matter that its chat has not sent for 2 days', () => {
+  assert.equal(L.isStale(L.cleanArea({ id: 'x', state: 'on_track', updated_at: iso(-49) }).matters[0], NOW), true);
+  assert.equal(L.isStale(L.cleanArea({ id: 'y', state: 'on_track', updated_at: iso(-47) }).matters[0], NOW), false);
+  assert.deepEqual(L.cleanArea({ id: 'z', state: 'idle', updated_at: iso(-200) }).matters, []);
+});
+
+// Matters as migration 0021 gives them.
+const mat = (id, text, over) => ({ id, old: false, text, detail: '', project: '', chat: 'Chat 1', whose: 'gary', state: 'needs_you', due: null, updated_at: iso(-1), press: null, ...over });
+const ofCard = (id, matters, over) => ({ id, name: id.toUpperCase(), state: 'idle', next: '', order: 9, updated_at: iso(-90), drops: [], matters, ...over });
+
+test('matters: a card stands by its most pressing one that is his, and the rest of its matters follow', () => {
+  const claude = { whose: 'claude', state: 'on_track' };
+  const v = L.progressView([
+    ofCard('a', [mat(1, 'claude soon', { ...claude, due: '2026-12-16' }), mat(2, 'his, later', { state: 'on_track', due: '2027-01-15' })]),
+    ofCard('b', [mat(3, 'no date'), mat(4, 'stuck', { whose: 'claude', state: 'blocked', due: '2026-12-16' }), mat(5, 'next week', { due: '2026-12-22' }), mat(6, 'tomorrow', { due: '2026-12-16T18:00:00+08:00' })]),
+    ofCard('c', [mat(7, 'in two days', { due: '2026-12-17' })], { order: 1 }),
+    ofCard('d', []), ofCard('e', [mat(8, 'claude', claude)], { order: 1 }),
+    ofCard('f', [{ ...mat(0, 'old line', { old: true, state: 'blocked' }) }]),
+  ], NOW);
+  assert.deepEqual(v.live.map((r) => [r.id, r.state, r.matters.map((m) => m.text)]), [
+    ['b', 'needs_you', ['tomorrow', 'next week', 'no date', 'stuck']], ['c', 'needs_you', ['in two days']], ['f', 'blocked', ['old line']],
+    ['a', 'on_track', ['his, later', 'claude soon']], ['e', 'on_track', ['claude']]]);
+  assert.deepEqual(v.idle.map((r) => r.id), ['d']);
+  // counted by matter, and told by project
+  assert.deepEqual([v.needs.length, L.whereText(v.needs), v.blocked.length, L.whereText(v.blocked)], [4, 'B and 1 other project', 2, 'B and 1 other project']);
+  assert.equal(L.whereText(v.needs.slice(0, 3)), 'B');
+  assert.deepEqual([v.next.text, v.next.area.name], ['tomorrow', 'B']);
+  // the old line goes by the card's own id, so that a press on it is known from one on a matter
+  assert.deepEqual(v.live.flatMap((r) => r.matters.map((m) => m.key)), ['b-6', 'b-5', 'b-3', 'b-4', 'c-7', 'f', 'a-2', 'a-1', 'e-8']);
+  // the newest word on the card, whoever wrote it
+  assert.equal(v.live[0].updated, NOW - L.HOUR);
+});
+
+test('matters: a press takes off its own only', () => {
+  const press = (id, over) => ({ id, words: 'w', project: '', at: iso(-1), done: true, put_back: false, on_card: true, seen_by: null, seen_at: null, ...over });
+  const two = (...presses) => ofCard('a', [mat(1, 'one', { press: 11, detail: 'small' }), mat(2, 'two', { press: presses.length > 1 ? 12 : null })], { drops: presses });
+  const v = L.progressView([two(press(11))], NOW);
+  assert.deepEqual([v.live[0].matters.map((m) => m.text), v.needs.length, v.done.length, v.live[0].pressed], [['two'], 1, 1, null]);
+  assert.deepEqual([v.done[0].keys, v.done[0].detail], [['a-1'], 'small']);
+  const all = L.progressView([two(press(11), press(12, { done: false }))], NOW);
+  assert.deepEqual([all.live, all.idle, all.done.length, all.dropped.length], [[], [], 1, 1]);
 });
 
 test('links: only https://claude.ai/ paths are kept', () => {
@@ -85,8 +122,8 @@ test('links: only https://claude.ai/ paths are kept', () => {
 });
 
 test('due text keeps the time only when one was given', () => {
-  assert.equal(L.dueText(L.cleanArea({ due: '2026-12-27' })), '27/12/26');
-  assert.equal(L.dueText(L.cleanArea({ due: '2026-12-27T09:30:00+08:00' })), '27/12/26 0930 hrs');
+  assert.equal(L.dueText(L.cleanArea({ state: 'on_track', due: '2026-12-27' }).matters[0]), '27/12/26');
+  assert.equal(L.dueText(L.cleanArea({ state: 'on_track', due: '2026-12-27T09:30:00+08:00' }).matters[0]), '27/12/26 0930 hrs');
 });
 
 const RIG = [
@@ -656,6 +693,17 @@ test('Apps: the most pressing lit line gives the lamp, and a dark line never doe
   assert.equal(oneApp(a, { progress: progress(-1), cut: { progress: true } }).word, 'To test');
   assert.equal(oneApp({ card: 'gone' }, { progress: progress(-1) }).lines[0].text, 'No Progress card for this yet.');
   assert.equal(oneApp({ card: 'c' }).lines[0].text, 'Could not be read just now.');
+});
+
+test('Apps: a card with several matters gives its first live one and how many more', () => {
+  const drop = { id: 5, words: 'One', at: iso(-1), done: true, on_card: true };
+  const tile = (matters, drops = []) => { const a = oneApp({ card: 'c' }, { progress: [ofCard('c', matters, { drops })] }); return [a.lines[0].text, a.lines[0].meta, a.word, a.lamp]; };
+  const at = L.dt(NOW - L.HOUR);
+  assert.deepEqual(tile([mat(1, 'One'), mat(2, 'Two', { due: '2026-12-16', project: 'Filter' }), mat(3, 'Three')]), ['Filter: Two', `2 more on the Progress card, ${at}`, 'Needs you', 'watch']);
+  assert.deepEqual(tile([mat(1, 'One', { press: 5 }), mat(2, 'Two', { whose: 'claude', state: 'on_track' })], [drop]), ['Two', `Progress card, ${at}`, 'On track', 'ok']);
+  assert.deepEqual(tile([mat(1, 'One', { press: 5 })], [drop]).slice(0, 1).concat(tile([mat(1, 'One', { press: 5 })], [drop])[2]), ['You marked its notice done. No new one yet.', 'Done']);
+  assert.deepEqual(tile([]), ['Nothing noted.', `Progress card, ${L.dt(NOW - 90 * L.HOUR)}`, 'Idle', 'idle']);
+  assert.equal(tile([mat(1, 'One', { updated_at: iso(-60) })])[2], 'Out of date');
 });
 
 test('Apps: the morning news, dark when it is from before today', () => {
