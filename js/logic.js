@@ -15,7 +15,8 @@
 // keyed project|job; status cancelled, done, stale (no end 1 h past eta_end), running, booked;
 // live bookings sorted by start; finished ones folded under Finished. The rig's end and
 // cancel lines repeat their own time as planned_start and eta_end, so a booking keeps its planned
-// start and expected end from its claim and start lines, and its actual end from the line's ts.
+// start and expected end from its claim and start lines, and its actual end from the line's ts. A later
+// start line of the same booking moves its expected end, never its start (02/01/27, see bookings).
 // A job whose end line carries an exit code (rc) other than 0 failed (25/12/26). With no rc it
 // reads Done, since the rig gave nothing to say otherwise.
 // Alive rules (24/12/26): the rig's job runner signs each job, queued ones too, every 5 minutes.
@@ -219,7 +220,10 @@
       if (ln.needs_gary) b.needs = String(ln.needs_gary);
       if (ln.approved_ts) b.approved = t(ln.approved_ts);
       if (ev === 'claim' && !Number.isFinite(b.claimed)) b.claimed = t(ln.ts);
-      if (ev === 'start') b.started = t(ln.ts);
+      // One booking can have more than one start line: while a chat keeps the rig, Local LLM's page pushes its
+      // booked end back with another, and there ts is the push and planned_start the true start (relay 1118).
+      // Not simply the first line, since a job that never ended and is started again has a new planned_start.
+      if (ev === 'start') { const at = t(ln.ts), from = t(ln.planned_start); b.started = from < at ? from : at; }
       if (ev === 'end') { b.ended = t(ln.ts); if (Number.isInteger(ln.rc)) b.rc = ln.rc; open.delete(key); }
       if (ev === 'cancel') { b.cancelled = t(ln.ts); open.delete(key); }
     });
@@ -596,6 +600,9 @@
   function modelSays(s, clock) {
     const has = Number.isFinite(s.until), at = has ? hrs(s.until, clock) : '', past = has && s.until <= clock;
     if (!s.sure) return { word: '', line: `${s.word === 'Idle' ? 'Quiet' : s.word} when last seen${has ? `, expected until ${s.chat ? '' : 'about '}${at}` : ''}`, until: NaN };
+    // Its booking has started and it still says it waits: the two lines come apart for a moment. What is in
+    // the baton never reads as waiting, so the booking's own word stands.
+    if (s.status === 'waiting' || s.status === 'queued') return { word: '', line: '', until: s.until };
     if (s.status === 'idle') {
       const quiet = has && !past ? clock - (s.until - s.keeps) : NaN;
       return { word: quiet >= MIN ? `Quiet for ${dur(Math.floor(quiet / MIN) * MIN)}` : 'Quiet', line: !has ? `Lets go of the rig ${s.chat ? afterLast(s, 'the last message') : 'by itself'}` : past ? `Was due to let go of the rig at ${at}` : `Lets go of the rig at ${at}`, until: s.until };

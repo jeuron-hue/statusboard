@@ -2,6 +2,10 @@
 
 Versions and changes for statusboard. Rule in CLAUDE.md, "Versions and changes". Times are Singapore time.
 
+## v0.24.2, 02/01/27 1143 hrs, Rig tab
+- A chat of the rig's own model keeps its first start time when its booked end is pushed back, so its time no longer begins again at each push. Free in, late and the end go by the newest booked end, as before. A job that never ended and is started again under the same name shows the new start.
+- A row in Baton never says Waiting: in the moment when a task has the rig and its own line still says it waits, it reads Running.
+
 ## v0.24.1, 02/01/27 0009 hrs, new versions
 - The app looks for a new version each time you come back to it, and every hour while it stays open in view. Until now it looked only when it was opened fresh.
 - The rest is as before: the bar with Reload shows when a new version is ready, and nothing reloads by itself.
