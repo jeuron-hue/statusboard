@@ -1,13 +1,12 @@
 // statusboard app: sign-in, reading the board, drawing the six tabs.
 // Reads only through the board_* functions in Supabase (schema board, travelboard project). It
 // writes two things: the order Gary gives the tiles of the Apps tab, through board_apps_arrange, and
-// the notices he drops or marks done on the Progress tab, through board_drop, board_done and
-// board_drop_back.
+// the matters he drops or marks done on the Progress tab, through board_press and board_drop_back.
 // The key below is the project's publishable key: it identifies the project and grants
 // nothing by itself. Every read checks the signed-in account is on board.members.
 (function () {
   'use strict';
-  const APP_VERSION = '0.24.2';
+  const APP_VERSION = '0.25.0';
   const SUPABASE_URL = 'https://nnnnonspfljdkrxstslw.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
   const POLL_MS = 60e3;
@@ -447,20 +446,21 @@
   });
 
   // ---------- Progress tab ----------
-  // Drop moves a card's notice to the Dropped section at once, Done to the Done section, and the Undo
-  // bar takes either back. Put back in those sections does the same later on. The board keeps the press
-  // for whoever writes the card. Only the board's own answer moves a card, so a press that was not
-  // kept leaves it where it was.
+  // A card for each project, with its matters on it: one thing each, signed by the chat that wrote it. Drop
+  // moves a matter to the Dropped section at once, Done to the Done section, and the others on the card
+  // stay. The Undo bar takes either back. Put back in those sections does the same later on. The board
+  // keeps the press for the chat that wrote it. Only the board's own answer moves anything, so a
+  // press that was not kept leaves it where it was.
   //   press   what is being saved, or null: { key }. One at a time, so no answer can overtake another.
   //   trouble the press that failed: { key, text }, shown on that card until the next press
   //   pressed counts the answers, so a read that set out before one can't bring the old cards back
   let press = null, trouble = null, pressed = 0, undo = null, undoTimer = null;
   const HOW = {
-    done: { fn: 'board_done', word: 'Done', busy: 'Saving', label: (n) => `Mark the notice of ${n} as done`, said: 'Done', lost: 'Not marked done', say: (n) => `${n} marked done. It is in the Done section.` },
-    drop: { fn: 'board_drop', word: 'Drop', busy: 'Dropping', label: (n) => `Drop the notice of ${n}`, said: 'Dropped', lost: 'Not dropped', say: (n) => `${n} dropped. It is in the Dropped section.` },
+    done: { word: 'Done', busy: 'Saving', label: 'Mark as done', said: 'Done', lost: 'Not marked done', say: 'marked done. It is in the Done section.' },
+    drop: { word: 'Drop', busy: 'Dropping', label: 'Drop', said: 'Dropped', lost: 'Not dropped', say: 'dropped. It is in the Dropped section.' },
   };
   const howOf = (x) => (x.done ? 'done' : 'drop'), listOf = (v, how) => (how === 'done' ? v.done : v.dropped);
-  const pressKey = (how, r) => `${how}-${r.id}`, backKey = (x) => 'back-' + x.id;
+  const pressKey = (how, m) => `${how}-${m.key}`, backKey = (x) => 'back-' + x.id;
   function hideUndo() { clearTimeout(undoTimer); undo = null; $('p-bar').hidden = true; document.body.classList.remove('undoing'); }
   function showUndo(x) {
     hideUndo();
@@ -497,22 +497,22 @@
     if (!v && $(key)) $(key).focus({ preventScroll: true });
     return v;
   }
-  // Done or Drop, on a live card.
-  async function putAway(r, how) {
-    const mine = (v) => listOf(v, how).find((x) => x.here && !x.back && x.area.id === r.id);
-    const v = await send(pressKey(how, r), HOW[how].fn, { p_card: r.id, p_next: r.raw }, mine, `${HOW[how].lost}: this card has just changed. Read it again first.`);
+  // Done or Drop, on one matter of a live card.
+  async function putAway(r, m, how) {
+    const mine = (v) => listOf(v, how).find((x) => !x.back && x.keys.includes(m.key));
+    const v = await send(pressKey(how, m), 'board_press', { p_card: r.id, p_project: m.project, p_text: m.raw, p_done: how === 'done' }, mine, `${HOW[how].lost}: this card has just changed. Read it again first.`);
     if (!v) return;
     showUndo(mine(v));
-    $('p-say').textContent = HOW[how].say(r.name);
+    $('p-say').textContent = `${r.name} ${HOW[how].say}`;
     $('p-undo').focus({ preventScroll: true });
   }
   async function putBack(x, key) {
     const v = await send(key, 'board_drop_back', { p_id: x.id }, (got) => !listOf(got, howOf(x)).some((y) => y.id === x.id), 'Not put back. Try again.');
     if (!v) return;
     if (undo && undo.id === x.id) hideUndo();
-    const card = $(pressKey(howOf(x), x.area));
+    const back = x.keys.map((k) => $(pressKey(howOf(x), { key: k }))).find(Boolean);
     $('p-say').textContent = `${x.area.name} put back.`;
-    if (card) { card.focus({ preventScroll: true }); card.closest('.row').scrollIntoView({ block: 'nearest' }); } else $(x.done ? 'p-done-h' : 'p-dropped-h').focus({ preventScroll: true });
+    if (back) { back.focus({ preventScroll: true }); back.closest('.matter, .row').scrollIntoView({ block: 'nearest' }); } else $(x.done ? 'p-done-h' : 'p-dropped-h').focus({ preventScroll: true });
   }
   $('p-undo').addEventListener('click', () => { if (undo && !press) { clearTimeout(undoTimer); putBack(undo, 'p-undo'); } });
   // A small push-button for one of the two presses.
@@ -531,7 +531,7 @@
   }
   function openButton(r) {
     if (!r.link) return null;
-    const a = el('a', 'btn', !L.pressedAs(r) && (r.state === 'needs_you' || r.state === 'blocked') ? 'Open channel to act' : 'Open channel');
+    const a = el('a', 'btn', r.state === 'needs_you' || r.state === 'blocked' ? 'Open channel to act' : 'Open channel');
     a.href = r.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.id = 'go-' + r.id;
     return a;
   }
@@ -543,9 +543,9 @@
     const dead = !progressRows || cut.progress;
     const ro = clear($('p-readouts'));
     add(ro,
-      readout('Needs you', String(v.needs.length), v.needs[0] ? v.needs[0].name : 'Nothing waiting', lamp(v.needs.length ? 'r-need' : '', dead)),
-      readout('Blocked', String(v.blocked.length), v.blocked[0] ? v.blocked[0].name : 'None', lamp(v.blocked.length ? 'r-block' : '', dead)),
-      readout('Next date', v.next ? L.dstr(v.next.due) : 'None', v.next ? v.next.name : 'No dates set', lamp('', dead)));
+      readout('Needs you', String(v.needs.length), v.needs.length ? L.whereText(v.needs) : 'Nothing waiting', lamp(v.needs.length ? 'r-need' : '', dead)),
+      readout('Blocked', String(v.blocked.length), v.blocked.length ? L.whereText(v.blocked) : 'None', lamp(v.blocked.length ? 'r-block' : '', dead)),
+      readout('Next date', v.next ? L.dstr(v.next.due) : 'None', v.next ? v.next.area.name : 'No dates set', lamp('', dead)));
     setCount('count-progress', v.needs.length, `${v.needs.length} need you`);
 
     const fresh = clear($('p-fresh'));
@@ -555,12 +555,12 @@
 
     const list = clear($('p-live'));
     if (!v.live.length) add(list, el('p', 'empty', progressRows ? 'Nothing active.' : 'Loading.'));
-    v.live.forEach((r) => add(list, areaRow(r, now)));
+    v.live.forEach((r) => add(list, r.matters.length > 1 ? manyRow(r, now) : oneRow(r, now)));
     const wrap = $('p-idle-wrap');
     wrap.hidden = !v.idle.length;
     $('p-idle-sum').textContent = `Show idle (${v.idle.length})`;
     const idle = clear($('p-idle'));
-    v.idle.forEach((r) => add(idle, areaRow(r, now)));
+    v.idle.forEach((r) => add(idle, idleRow(r)));
 
     const fill = (id, rows) => { const box = clear($(id)); rows.forEach((x) => add(box, awayRow(x))); };
     $('p-done-wrap').hidden = !v.done.length;
@@ -580,44 +580,67 @@
     add($('p-bar'), pressTrouble('p-undo'));
     if (focused && $(focused) && document.activeElement !== $(focused)) $(focused).focus({ preventScroll: true });
   }
-  // A notice he dropped or marked done: switched off. While its card has nothing new, the card's small
-  // text and way in are here too, since the press did not cover that text and it shows nowhere else.
+  // Which project a matter is about, on a card that covers several: the plate the Rig tab has for it.
+  const aboutPlate = (project) => project && el('span', `ptag ${L.plateOf(project)}`, project);
+  // A matter he dropped or marked done: switched off. While it is still on its card, its small text is here
+  // too, since the press did not cover that text and it shows nowhere else.
   function awayRow(x) {
     const r = x.area, seen = Number.isFinite(x.seenAt);
     const row = el('article', 'row ' + (x.done ? 'done' : 'dropped'));
-    add(row, add(el('div', 'top'), el('span', 'name', r.name), el('span', seen ? 'tag seen' : 'tag unseen', seen ? 'Seen' : 'Not seen yet')));
+    add(row, add(el('div', 'top'), el('span', 'name', r.name), el('span', seen ? 'tag seen' : 'tag unseen', seen ? 'Seen' : 'Not seen yet')), aboutPlate(x.project));
     add(row, el('p', 'next', x.words));
-    if (x.here && r.detail) add(row, el('p', 'detail', r.detail));
+    if (x.here && x.detail) add(row, el('p', 'detail', x.detail));
     const meta = el('div', 'meta');
     if (Number.isFinite(x.at)) add(meta, el('span', null, `${x.back ? 'Put back' : HOW[howOf(x)].said} ${L.dt(x.at)}`));
     if (x.source) add(meta, el('span', null, 'Posted by ' + x.source));
     if (seen) add(meta, el('span', null, `Seen by ${x.seenBy}, ${L.dt(x.seenAt)}`));
     add(row, meta);
     const key = backKey(x);
-    const back = x.back ? null : pressButton(key, 'Put back', 'Putting back', `Put back the notice of ${r.name}`, () => putBack(x, key));
+    const back = x.back ? null : pressButton(key, 'Put back', 'Putting back', `Put back: ${r.name}, ${x.words}`, () => putBack(x, key));
     if (x.back) add(row, el('p', 'detail', 'It shows again when its writer has read this, if it is still open.'));
-    return add(row, pressTrouble(key), add(el('div', 'acts'), x.here && openButton(r), back));
+    // The way in is on the card itself while anything of it is still live.
+    return add(row, pressTrouble(key), add(el('div', 'acts'), x.here && r.pressed && openButton(r), back));
   }
-  function areaRow(r, now) {
-    const row = el('article', 'row ' + r.state + (L.isStale(r, now) ? ' old' : ''));
-    const top = add(el('div', 'top'), el('span', 'name', r.name), el('span', 'tag ' + r.state, L.STATE[r.state][0]));
-    add(row, top);
-    if (r.next) add(row, el('p', 'next', r.next));
-    if (r.detail) add(row, el('p', 'detail', r.detail));
-    const meta = el('div', 'meta');
-    if (r.whose) add(meta, el('span', 'who', r.whose === 'gary' ? 'Your move' : "Claude's move"));
-    if (Number.isFinite(r.due)) add(meta, el('span', 'due', 'Due ' + L.dueText(r)));
-    if (Number.isFinite(r.updated)) {
-      const stale = L.isStale(r, now);
-      add(meta, el('span', stale ? 'old' : null, `Updated ${L.dt(r.updated)}` + (stale ? `, ${L.ago(now - r.updated)} ago` : '')));
-    }
-    if (r.source) add(meta, el('span', null, 'by ' + r.source));
-    add(row, meta);
-    const live = r.state !== 'idle' && r.next, open = openButton(r);
-    const button = (how) => live && pressButton(pressKey(how, r), HOW[how].word, HOW[how].busy, HOW[how].label(r.name), () => putAway(r, how));
-    const done = button('done'), drop = button('drop');
-    if (done) { done.className = 'did'; drop.className = 'let'; }
-    return add(row, pressTrouble(pressKey('done', r)), pressTrouble(pressKey('drop', r)), (open || live) && add(el('div', 'acts'), open, done, drop));
+  const head = (r, state) => add(el('div', 'top'), el('span', 'name', r.name), el('span', 'tag ' + state, L.STATE[state][0]));
+  // The words of one matter, into a card or into its own part of one.
+  function matterWords(box, r, m, now) {
+    const stale = L.isStale(m, now), meta = el('div', 'meta');
+    add(box, aboutPlate(m.project), m.text && el('p', 'next', m.text), m.detail && el('p', 'detail', m.detail));
+    // A state that whose move it is does not tell, where the card's own tag says another.
+    if (m.state !== r.state && m.state === 'blocked') add(meta, el('span', 'tag blocked', L.STATE.blocked[0]));
+    if (m.whose) add(meta, el('span', 'who', m.whose === 'gary' ? 'Your move' : "Claude's move"));
+    if (Number.isFinite(m.due)) add(meta, el('span', 'due', 'Due ' + L.dueText(m)));
+    if (Number.isFinite(m.updated)) add(meta, el('span', stale ? 'old' : null, `Updated ${L.dt(m.updated)}` + (stale ? `, ${L.ago(now - m.updated)} ago` : '')));
+    if (m.chat) add(meta, el('span', null, 'by ' + m.chat));
+    return add(box, meta, pressTrouble(pressKey('done', m)), pressTrouble(pressKey('drop', m)));
+  }
+  function matterButtons(r, m) {
+    if (!m.text) return [];
+    return ['done', 'drop'].map((how) => {
+      const b = pressButton(pressKey(how, m), HOW[how].word, HOW[how].busy, `${HOW[how].label}: ${r.name}, ${m.text}`, () => putAway(r, m, how));
+      b.className = how === 'done' ? 'did' : 'let';
+      return b;
+    });
+  }
+  // A card with one matter is that matter, lit all over when it calls for him.
+  function oneRow(r, now) {
+    const m = r.matters[0], row = el('article', `row ${r.state}` + (L.isStale(m, now) ? ' old' : ''));
+    const open = openButton(r), keys = matterButtons(r, m);
+    matterWords(add(row, head(r, r.state)), r, m, now);
+    return add(row, (open || keys.length) && add(el('div', 'acts'), open, ...keys));
+  }
+  // With several, the card is a plain plate and each matter a tile of its own in it, lit by its own state.
+  function manyRow(r, now) {
+    const row = add(el('article', 'row many'), head(r, r.state)), open = openButton(r);
+    r.matters.forEach((m) => {
+      const box = matterWords(el('div', `matter ${m.state}` + (L.isStale(m, now) ? ' old' : '')), r, m, now);
+      add(row, add(box, add(el('div', 'acts'), ...matterButtons(r, m))));
+    });
+    return add(row, open && add(el('div', 'acts way'), open));
+  }
+  function idleRow(r) {
+    const meta = add(el('div', 'meta'), Number.isFinite(r.updated) && el('span', null, `Updated ${L.dt(r.updated)}`), r.source && el('span', null, 'by ' + r.source)), open = openButton(r);
+    return add(el('article', 'row idle'), head(r, 'idle'), r.next && el('p', 'next', r.next), r.detail && el('p', 'detail', r.detail), meta, open && add(el('div', 'acts'), open));
   }
 
   // ---------- Rig tab ----------

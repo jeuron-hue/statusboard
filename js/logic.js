@@ -1,16 +1,19 @@
 // statusboard logic: everything that turns rows into what the screen shows.
 // No DOM and no network here, so checks/logic.test.cjs can run it in Node.
 //
-// Progress rules come from the Progress board artifact (15/12/26): sort needs_you, blocked,
-// on_track, idle; then nearest due date; then order; idle rows fold away; a live row is
-// stale 2 days after its last update; the Open button only for https://claude.ai/ links.
-// Drop rules (29/12/26): Gary drops a notice, the big line of a card, and board_progress then gives the
-// drop with the card. A card is dropped while its words are the ones he dropped (on_card, worked out by
-// the database). It is then in none of the counts and lists, only in the Dropped section, until its
-// writer puts up another line. A drop stays listed there a while, with whether a writer has seen it.
+// Progress rules (15/12/26, one card for each project since 02/01/27): a card holds matters, each with its
+// text, whose move it is, its date and the chat that wrote it. They sort needs_you, blocked, on_track;
+// then Gary's own moves; then nearest due date. A card stands where its first matter stands, then by order.
+// One with none is idle and folds away. A matter is stale 2 days after its chat last sent it. The Open
+// button only for https://claude.ai/ links. What a chat wrote the old way, one line for the whole card,
+// is one matter signed with its source.
+// Drop rules (29/12/26): Gary drops a matter, and board_progress then gives the press with the card and its
+// id with the matter (press; the database compares the words). That matter is then in none of the counts and
+// lists, only in the Dropped section, and the others on the card stay. A drop stays listed there a
+// while, with whether its chat has seen it.
 // Done (30/12/26) is the same press with another meaning, he did it instead of he does not want it,
-// and has a section of its own. More of those come in, so the ones that are over fold there: a writer
-// has seen it and the card has other words.
+// and has a section of its own. More of those come in, so the ones that are over fold there: its chat
+// has seen it and the card has other words, or a week has gone by, since a closed chat never reads it.
 // Rig rules come from the Rig booking board page (15/12/26): claims lines become bookings
 // keyed project|job; status cancelled, done, stale (no end 1 h past eta_end), running, booked;
 // live bookings sorted by start; finished ones folded under Finished. The rig's end and
@@ -78,6 +81,7 @@
   'use strict';
   const HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR;
   const PROGRESS_STALE = 2 * DAY;
+  const AWAY_OVER = 7 * DAY;
   const RIG_STALE_AFTER = HOUR;
   const WRITER_QUIET = 2 * HOUR;
   const ALIVE_LOST = 12 * MIN;
@@ -148,55 +152,84 @@
 
   // ---------- Progress ----------
   const LINK_OK = /^https:\/\/claude\.ai\/[A-Za-z0-9_\-\/]*$/;
-  function cleanArea(d) {
-    d = d || {};
-    const state = STATE[d.state] ? d.state : 'idle';
-    const due = typeof d.due === 'string' ? d.due : '';
+  // One thing on a card. A card's old line (next) is one too, signed with its source, and has the card's own
+  // key; the others are known by their number on the board.
+  function cleanMatter(m, card) {
+    const due = typeof m.due === 'string' ? m.due : '', str240 = (v) => (v ? String(v).slice(0, 240) : '');
     return {
-      id: String(d.id || ''),
-      state,
-      name: String(d.name || d.id || '').slice(0, 60),
-      next: d.next ? String(d.next).slice(0, 240) : '',
-      detail: d.detail ? String(d.detail).slice(0, 240) : '',
-      whose: d.whose === 'gary' || d.whose === 'claude' ? d.whose : '',
-      updated: t(d.updated_at),
+      key: m.old ? card : `${card}-${m.id}`,
+      state: STATE[m.state] ? m.state : 'idle',
+      text: str240(m.text),
+      raw: typeof m.text === 'string' ? m.text : '', // uncut: what the board compares a press with
+      detail: str240(m.detail),
+      project: m.project ? String(m.project).slice(0, 40) : '',
+      whose: m.whose === 'gary' || m.whose === 'claude' ? m.whose : '',
+      chat: m.chat ? String(m.chat).slice(0, 60) : '',
+      updated: t(m.updated_at),
       due: t(due),
       dueTime: due.length > 10,
+      press: Number.isInteger(m.press) ? m.press : 0,
+    };
+  }
+  function cleanArea(d) {
+    d = d || {};
+    const id = String(d.id || ''), name = String(d.name || d.id || '').slice(0, 60);
+    const drops = (Array.isArray(d.drops) ? d.drops : []).filter((x) => x && Number.isInteger(x.id)).map((x) => ({
+      id: x.id, words: String(x.words || '').slice(0, 240), project: String(x.project || '').slice(0, 40), source: String(x.source || '').slice(0, 60), at: t(x.at),
+      done: x.done === true, back: x.put_back === true, here: x.on_card === true, seenBy: String(x.seen_by || '').slice(0, 60), seenAt: t(x.seen_at),
+    }));
+    // A board from before the matters gives the one line only.
+    const given = Array.isArray(d.matters) ? d.matters
+      : [{ old: true, text: d.next, detail: d.detail, whose: d.whose, state: d.state, due: d.due, chat: d.source, updated_at: d.updated_at, press: (drops.find((x) => x.here && !x.back) || {}).id }];
+    const all = given.filter((m) => m && typeof m === 'object').map((m) => cleanMatter(m, id)).filter((m) => m.state !== 'idle');
+    const matters = all.filter((m) => !m.press).sort(matterSort);
+    // The matters that a press took off: which they are, and their small text, which the press did not cover.
+    drops.forEach((x) => { const off = all.filter((m) => m.press === x.id); x.keys = off.map((m) => m.key); x.detail = off.length ? off[0].detail : ''; });
+    const updated = [t(d.updated_at), ...all.map((m) => m.updated)].filter(Number.isFinite);
+    return {
+      id, name, drops, matters,
+      // The card stands where its most pressing matter stands. With none left it is idle, or pressed when he took all of them off.
+      state: matters.length ? matters[0].state : 'idle',
+      pressed: (!matters.length && drops.find((x) => x.here && !x.back)) || null,
+      next: d.next ? String(d.next).slice(0, 240) : '',
+      detail: d.detail ? String(d.detail).slice(0, 240) : '',
+      updated: updated.length ? Math.max(...updated) : NaN,
       source: d.source ? String(d.source).slice(0, 60) : '',
       order: Number.isFinite(d.order) ? d.order : 99,
       link: typeof d.link === 'string' && d.link.length <= 200 && LINK_OK.test(d.link) ? d.link : '',
-      raw: typeof d.next === 'string' ? d.next : '', // uncut: what the board compares a press with
-      drops: (Array.isArray(d.drops) ? d.drops : []).filter((x) => x && Number.isInteger(x.id)).map((x) => ({
-        id: x.id, words: String(x.words || '').slice(0, 240), source: String(x.source || '').slice(0, 60), at: t(x.at),
-        done: x.done === true, back: x.put_back === true, here: x.on_card === true, seenBy: String(x.seen_by || '').slice(0, 60), seenAt: t(x.seen_at),
-      })),
     };
   }
-  // The press that took this card's notice off the lists, Drop or Done, or null.
-  const pressedAs = (r) => r.drops.find((x) => x.here && !x.back) || null;
-  function areaSort(a, b) {
-    const s = STATE[a.state][1] - STATE[b.state][1];
-    if (s) return s;
-    const ad = Number.isFinite(a.due) ? a.due : Infinity, bd = Number.isFinite(b.due) ? b.due : Infinity;
-    if (ad !== bd) return ad - bd;
-    return a.order - b.order || a.name.localeCompare(b.name);
+  // What calls for Gary comes first, then what is stuck, then the rest. Within each his own moves come first, then the nearest date.
+  function matterSort(a, b) {
+    const mine = (m) => (m.whose === 'gary' ? 0 : 1), by = (m) => (Number.isFinite(m.due) ? m.due : Infinity);
+    return STATE[a.state][1] - STATE[b.state][1] || mine(a) - mine(b) || (by(a) === by(b) ? 0 : by(a) - by(b));
   }
-  const isStale = (r, now) => r.state !== 'idle' && Number.isFinite(r.updated) && now - r.updated > PROGRESS_STALE;
+  function areaSort(a, b) {
+    return (a.matters.length && b.matters.length ? matterSort(a.matters[0], b.matters[0]) : b.matters.length - a.matters.length) || a.order - b.order || a.name.localeCompare(b.name);
+  }
+  // A matter that its chat has not sent again for 2 days.
+  const isStale = (m, now) => Number.isFinite(m.updated) && now - m.updated > PROGRESS_STALE;
   function progressView(rows, now) {
     const all = rows.map(cleanArea).sort(areaSort);
-    const sorted = all.filter((r) => !pressedAs(r));
     // One he put back is listed only while the card lacks its words. Once it has them, the card says it.
     const newest = (x) => (Number.isFinite(x.at) ? x.at : 0);
     const away = all.flatMap((r) => r.drops.filter((x) => !(x.back && x.here)).map((x) => ({ ...x, area: r }))).sort((a, b) => newest(b) - newest(a) || b.id - a.id);
-    const done = away.filter((x) => x.done), over = (x) => !x.back && !x.here && Number.isFinite(x.seenAt);
-    const live = sorted.filter((r) => r.state !== 'idle');
-    const idle = sorted.filter((r) => r.state === 'idle');
-    const needs = sorted.filter((r) => r.state === 'needs_you');
-    const blocked = sorted.filter((r) => r.state === 'blocked');
-    const dated = live.filter((r) => Number.isFinite(r.due) && r.due >= now - DAY).sort((a, b) => a.due - b.due);
+    // Over: its chat knows and has other words. So is one a week old: a closed chat never reads it.
+    const done = away.filter((x) => x.done), over = (x) => (!x.back && !x.here && Number.isFinite(x.seenAt)) || now - x.at > AWAY_OVER;
+    const live = all.filter((r) => r.matters.length);
+    const idle = all.filter((r) => !r.matters.length && !r.pressed);
+    const each = live.flatMap((r) => r.matters.map((m) => ({ ...m, area: r })));
+    const needs = each.filter((m) => m.state === 'needs_you');
+    const blocked = each.filter((m) => m.state === 'blocked');
+    const dated = each.filter((m) => Number.isFinite(m.due) && m.due >= now - DAY).sort((a, b) => a.due - b.due);
     const latest = all.map((r) => r.updated).filter(Number.isFinite);
     return { live, idle, needs, blocked, next: dated[0] || null, latest: latest.length ? Math.max(...latest) : NaN, count: all.length,
       dropped: away.filter((x) => !x.done), done, doneNow: done.filter((x) => !over(x)), doneOver: done.filter(over) };
+  }
+  // "RP course", or "RP course and 2 other projects": where the matters of a list are.
+  function whereText(list) {
+    const names = [...new Set(list.map((m) => m.area.name))], more = names.length - 1;
+    return names[0] + (more > 0 ? ` and ${more} other project${more === 1 ? '' : 's'}` : '');
   }
   const dueText = (r) => (r.dueTime ? dt(r.due) : dstr(r.due));
 
@@ -935,13 +968,15 @@
     if (!Array.isArray(rows)) return NOT_READ;
     const raw = rows.find((r) => r && r.id === id);
     if (!raw) return { text: 'No Progress card for this yet.', meta: '', off: true };
-    const r = cleanArea(raw), old = isStale(r, now), away = pressedAs(r);
+    const r = cleanArea(raw), away = r.pressed, m = r.matters[0];
     if (away) {
       const how = away.done ? 'done' : 'dropped';
       return { text: `${away.done ? 'You marked its notice done.' : 'You dropped its notice.'} No new one yet.`, meta: `Progress card${Number.isFinite(away.at) ? `, ${how} ${dt(away.at)}` : ''}`, off: true, away: cut ? '' : away.done ? 'Done' : 'Dropped' };
     }
+    const old = !!m && isStale(m, now), more = r.matters.length - 1, at = m ? m.updated : r.updated;
     return {
-      text: r.next || 'Nothing noted.', meta: Number.isFinite(r.updated) ? `Progress card, ${dt(r.updated)}` + (old ? '. May be out of date' : '') : 'Progress card',
+      text: (m ? (m.project && m.text ? `${m.project}: ` : '') + m.text : r.next) || 'Nothing noted.',
+      meta: (more > 0 ? `${more} more on the ` : '') + `Progress card${Number.isFinite(at) ? `, ${dt(at)}` : ''}` + (old ? '. May be out of date' : ''),
       old, off: old || cut, lamp: CARD_LAMP[r.state], word: STATE[r.state][0],
     };
   }
@@ -1146,7 +1181,7 @@
   const api = {
     HOUR, MIN, DAY, PROGRESS_STALE, RIG_STALE_AFTER, WRITER_QUIET, ALIVE_LOST, STATE, PROJECTS, STATUS_WORD,
     dstr, hstr, dt, hrs, sgtHour, t, dur, ago,
-    cleanArea, areaSort, isStale, pressedAs, progressView, dueText,
+    cleanArea, isStale, progressView, whereText, dueText,
     bookings, status, live, actualEnd, span, clash, overlaps, waitsOnGary, freeIn, lateBy, rigView, aliveSet, aliveOf, rigState, sessionsView, workersView, rigRows, runningText, stepsIn, barOf, barWords, jobWaits, agoText, pname, plateOf,
     llmView, llmRails, joinModels, modelSays, countModels, capital, openText, rigFree, aliveWith,
     DISK_WARN_GB, DISK_STOP_GB, DISK_WORD, diskMark, diskText,
